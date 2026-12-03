@@ -1,170 +1,108 @@
-import {
-  Award,
-  BookOpen,
-  Briefcase,
-  Building2,
-  Calculator,
-  Calendar,
-  ClipboardList,
-  Compass,
-  Cpu,
-  Gift,
-  GraduationCap,
-  History,
-  Info,
-  MessageSquare,
-  RefreshCw,
-  Sparkles,
-  WifiOff,
-} from 'lucide-react';
-import type { ModelProgress } from '../../types/regulation';
-
-export type ActiveTab =
-  | 'chat'
-  | 'benefits'
-  | 'graduation'
-  | 'gpa'
-  | 'guides'
-  | 'scholarship'
-  | 'career'
-  | 'extracurricular'
-  | 'calendar'
-  | 'services'
-  | 'revisions'
-  | 'explore'
-  | 'about';
+import { Menu, RefreshCw, SlidersHorizontal, WifiOff } from 'lucide-react';
+import { USER_ROLE_LABELS, type UserProfile } from '../../types/life';
+import type { AudienceScope, ModelProgress } from '../../types/regulation';
+import type { ActiveTab } from './Sidebar';
 
 interface HeaderProps {
   activeTab: ActiveTab;
-  onChangeTab: (tab: ActiveTab) => void;
+  profile: UserProfile;
+  scope: AudienceScope;
   modelProgress: ModelProgress;
+  onOpenMobileMenu: () => void;
+  onOpenSettings: () => void;
   onRetryModel: () => void;
 }
 
-const NAV_ITEMS: Array<{ id: ActiveTab; label: string; icon: typeof MessageSquare }> = [
-  { id: 'chat', label: 'AI 학칙 검색', icon: MessageSquare },
-  { id: 'benefits', label: '학교 혜택', icon: Gift },
-  { id: 'graduation', label: '졸업 준비', icon: GraduationCap },
-  { id: 'gpa', label: '학점 관리', icon: Calculator },
-  { id: 'guides', label: '학사행정 가이드', icon: ClipboardList },
-  { id: 'scholarship', label: '장학금', icon: Award },
-  { id: 'career', label: '취업 및 진로', icon: Briefcase },
-  { id: 'extracurricular', label: '비교과 프로그램', icon: Compass },
-  { id: 'calendar', label: '학사일정', icon: Calendar },
-  { id: 'services', label: '교내 서비스', icon: Building2 },
-  { id: 'revisions', label: '학칙 개정사항', icon: History },
-  { id: 'explore', label: '학칙 탐색', icon: BookOpen },
-  { id: 'about', label: '시스템 안내', icon: Info },
-];
+const TAB_TITLES: Record<ActiveTab, string> = {
+  chat: '단국學칙 AI',
+  benefits: '학교 혜택',
+  graduation: '졸업 준비',
+  gpa: '학점 관리',
+  guides: '학사행정 가이드',
+  scholarship: '장학금',
+  career: '취업 및 진로',
+  extracurricular: '비교과 프로그램',
+  calendar: '학사일정',
+  services: '교내 서비스',
+  revisions: '학칙 개정사항',
+  favorites: '즐겨찾기',
+  explore: '공식 자료 및 출처',
+  about: '서비스 정보',
+};
 
-export function Header({ activeTab, onChangeTab, modelProgress, onRetryModel }: HeaderProps) {
+const SCOPE_SHORT: Record<AudienceScope, string> = {
+  undergraduate: '학부',
+  graduate: '대학원',
+  all: '전체',
+};
+
+export function Header({
+  activeTab,
+  profile,
+  scope,
+  modelProgress,
+  onOpenMobileMenu,
+  onOpenSettings,
+  onRetryModel,
+}: HeaderProps) {
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-      {/* Contest disclaimer top strip */}
-      <div className="bg-[#0a2a5e] px-3 py-1.5 text-center text-xs text-blue-100">
-        2026 CTL Championship 학생공모전 프로젝트 · 공식 규정 해석이 필요한 경우{' '}
-        <a
-          href="https://rule.dankook.ac.kr/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="font-semibold text-white underline underline-offset-2 hover:text-blue-200"
-        >
-          단국대학교 규정관리시스템
-        </a>
-        을 확인하세요.
-      </div>
-
-      {/* Top Brand + AI Status */}
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between border-b border-[#e2e8f0] bg-white/95 px-3 backdrop-blur sm:px-5">
+      {/* Left: Mobile Drawer Toggle + Title */}
+      <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
-          onClick={() => onChangeTab('chat')}
-          className="flex items-center gap-2.5 text-left"
+          onClick={onOpenMobileMenu}
+          aria-label="메뉴 열기"
+          className="flex h-11 w-11 items-center justify-center rounded-xl text-[#172033] hover:bg-[#f5f7fa] lg:hidden"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0a2a5e] text-white shadow-sm">
-            <Sparkles className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-base font-bold tracking-tight text-[#0a2a5e]">
-                단국學칙 AI
-              </span>
-              <span className="hidden rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#14499b] sm:inline">
-                DKU Rule Finder · 통합 대학생활
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-500">복잡한 학칙과 대학생활을 한 번의 질문으로</p>
-          </div>
+          <Menu className="h-5 w-5" />
         </button>
-
-        {/* AI Model Status Pill */}
-        <div className="flex items-center gap-2 text-xs">
-          {modelProgress.state === 'ready' && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700">
-              <Cpu className="h-3.5 w-3.5" />
-              AI 하이브리드 ({modelProgress.backend === 'webgpu' ? 'WebGPU' : 'WASM'})
-            </span>
-          )}
-          {modelProgress.state === 'loading' && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 font-medium text-[#14499b]">
-              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-              AI 모델 로딩 {modelProgress.progress}% (키워드 검색 가능)
-            </span>
-          )}
-          {modelProgress.state === 'idle' && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 font-medium text-slate-600">
-              키워드 검색 준비됨
-            </span>
-          )}
-          {modelProgress.state === 'error' && (
-            <button
-              type="button"
-              onClick={onRetryModel}
-              title="AI 의미 검색 모델 다시 불러오기"
-              className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-800 hover:bg-amber-100"
-            >
-              <WifiOff className="h-3.5 w-3.5" />
-              키워드 모드 (AI 재시도)
-            </button>
-          )}
-        </div>
+        <span className="truncate text-[16px] font-bold text-[#102e60]">
+          {TAB_TITLES[activeTab]}
+        </span>
       </div>
 
-      {/* Horizontal Scrollable Full Navigation */}
-      <div className="border-t border-slate-100 bg-slate-50/70">
-        <nav
-          aria-label="전체 서비스 메뉴"
-          className="mx-auto flex max-w-6xl items-center gap-1 overflow-x-auto px-4 py-1.5"
+      {/* Right: Plain-language Search Status + Unified Student Settings */}
+      <div className="flex items-center gap-2">
+        {modelProgress.state === 'loading' && (
+          <span
+            className="hidden items-center gap-1.5 rounded-full bg-[#eef4ff] px-3 py-1 text-[12px] font-medium text-[#102e60] sm:inline-flex"
+            title="AI 의미 검색 모델을 준비하는 동안에도 키워드 검색을 바로 사용할 수 있습니다."
+          >
+            <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#2563eb]" />
+            AI 검색 준비 중 {modelProgress.progress}%
+          </span>
+        )}
+        {modelProgress.state === 'ready' && (
+          <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[12px] font-medium text-emerald-700 sm:inline-flex">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+            AI 검색 준비 완료
+          </span>
+        )}
+        {modelProgress.state === 'error' && (
+          <button
+            type="button"
+            onClick={onRetryModel}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-[12px] font-medium text-amber-800 hover:bg-amber-100"
+          >
+            <WifiOff className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">키워드 검색 모드 (재시도)</span>
+            <span className="sm:hidden">키워드 모드</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="학생 유형 및 검색 범위 설정"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white px-3 py-1.5 text-[13px] font-semibold text-[#172033] transition hover:border-[#2563eb] hover:bg-[#f5f7fa]"
         >
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-            const active = activeTab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onChangeTab(id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-[#0a2a5e] text-white shadow-2xs'
-                    : 'text-slate-600 hover:bg-white hover:text-[#0a2a5e]'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            );
-          })}
-        </nav>
+          <SlidersHorizontal className="h-3.5 w-3.5 text-[#102e60]" />
+          <span>
+            {USER_ROLE_LABELS[profile.role]} · {SCOPE_SHORT[scope]}
+          </span>
+        </button>
       </div>
-
-      {modelProgress.state === 'loading' && (
-        <div className="h-1 w-full bg-slate-100">
-          <div
-            className="h-full bg-[#14499b] transition-all duration-300"
-            style={{ width: `${modelProgress.progress}%` }}
-          />
-        </div>
-      )}
     </header>
   );
 }

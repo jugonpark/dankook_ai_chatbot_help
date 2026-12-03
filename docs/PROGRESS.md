@@ -54,3 +54,17 @@
   - Pytest **3/3 PASSED**, Vitest **15/15 PASSED** (Phase 1 8 + Phase 2 7), `npm run build` **PASSED**.
   - 60문항 Phase 1 학칙 회귀 테스트 **0.00% 회귀** (Hybrid Top-1 85.19%, Top-3 96.30%, MRR 0.9093, 거절률 100%).
   - `dist/assets/*.js` 외부 LLM API 엔드포인트 참조 **0건** 확인.
+
+---
+
+### Phase 3: Chatbot-First UI/UX 리디자인 (완료)
+- **복구 커밋 확보**: `6c5c890` (`Checkpoint: Phase 1 & Phase 2 complete before Phase 3 UI/UX redesign`).
+- **레이아웃 전면 개편**:
+  - 상단 가로 스크롤 13개 메뉴 및 대형 네이비 배너 완전 제거.
+  - 데스크톱 접이식 좌측 사이드바(`Sidebar.tsx`, 256px/68px) + 모바일 슬라이드 Drawer + 56px 최소 헤더(`Header.tsx`) + 통합 학생·검색 범위 설정 모달(`SettingsModal.tsx`) 구현.
+- **챗봇 첫 화면 & 대화 화면**:
+  - 중앙 환영 문구(`"단국생활, 무엇이 궁금한가요?"`), 대형 입력창 + 질문 자동완성(`ChatComposer.tsx`), 학생 유형별 추천 카드 4개.
+  - 본문 16px / 행간 1.7, 스마트 자동 스크롤(이전 답변 읽는 중 강제 스크롤 방지), 최근 대화 기록(`useChatSessions.ts`, 로컬 저장 + 삭제), 즐겨찾기 전용 페이지(`FavoritesPage.tsx`).
+  - Perplexity형 번호 출처(`[1]`, `[2]`), 원문 펼치기/접기, 맥락형 기능 연결(`재수강 시뮬레이터 열기`, `졸업 준비 체크리스트 열기`, `학사행정 신청 가이드 보기` 등).
+- **검증 결과**: Pytest **3/3 PASSED**, Vitest **15/15 PASSED**, `tsc -b && vite build` **PASSED**.
+- **참고**: Chrome 원격 디버깅(`DevToolsActivePort`) 미활성화로 자동 스크린샷 캡처는 생략되었으며, 로컬 개발 서버(`http://localhost:5173/`)에서 직접 확인 가능합니다.

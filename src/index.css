@@ -1,25 +1,49 @@
 @import "tailwindcss";
 
 @theme {
-  --color-dku-navy: #0a2a5e;
-  --color-dku-blue: #14499b;
-  --color-dku-sky: #e8f1fb;
+  --color-dku-primary: #102e60;
+  --color-dku-primary-hover: #0b2247;
   --color-dku-accent: #2563eb;
+  --color-dku-bg: #f5f7fa;
+  --color-dku-surface: #ffffff;
+  --color-dku-text: #172033;
+  --color-dku-muted: #64748b;
+  --color-dku-border: #e2e8f0;
+  --color-dku-tint: #eef4ff;
 }
 
 :root {
   font-family:
     'Pretendard Variable',
     'Pretendard',
-    'Apple SD Gothic Neo',
-    'Malgun Gothic',
     -apple-system,
     BlinkMacSystemFont,
+    'Apple SD Gothic Neo',
+    'Malgun Gothic',
     'Segoe UI',
     sans-serif;
+  color: #172033;
+  background-color: #f5f7fa;
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
 }
 
-body {
+html,
+body,
+#root {
+  height: 100%;
   margin: 0;
+  overflow-x: hidden;
   word-break: keep-all;
+}
+
+/* Accessible focus outlines across interactive controls */
+:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* Mobile safe-area helper */
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }

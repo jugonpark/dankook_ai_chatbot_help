@@ -45,11 +45,11 @@ export function ExplorePage({ regulations, articles, onOpenArticle }: ExplorePag
   const currentReg = regulations.find((r) => r.id === selectedRegId);
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6">
+    <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6 sm:px-6">
       <div>
-        <h1 className="text-xl font-bold text-[#0a2a5e]">학칙 전체 탐색</h1>
-        <p className="mt-1 text-xs text-slate-500">
-          4종의 공식 규정을 장·조항별로 탐색하고 원문과 관련 조항을 확인할 수 있습니다.
+        <h1 className="text-[24px] font-bold text-[#102e60] sm:text-[28px]">공식 자료 및 출처 (학칙 탐색)</h1>
+        <p className="mt-1.5 text-[15px] leading-relaxed text-[#64748b]">
+          등록된 4종의 단국대학교 공식 규정을 장·조항별로 탐색하고 원문과 개정일을 확인할 수 있습니다.
         </p>
       </div>
 
@@ -99,7 +99,7 @@ export function ExplorePage({ regulations, articles, onOpenArticle }: ExplorePag
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="조항 번호(예: 제7조) 또는 키워드 검색…"
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs text-slate-900 focus:border-[#14499b] focus:bg-white focus:outline-none"
+            className="min-h-[44px] w-full rounded-xl border border-[#e2e8f0] bg-[#f5f7fa] py-2 pr-3 pl-9 text-[15px] text-[#172033] focus:border-[#2563eb] focus:bg-white focus:outline-none"
           />
         </div>
 

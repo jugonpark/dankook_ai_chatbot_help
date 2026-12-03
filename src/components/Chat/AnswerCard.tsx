@@ -1,35 +1,127 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
+  Bookmark,
   BookOpen,
-  Calendar,
+  Calculator,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
   Copy,
   ExternalLink,
-  Link2,
-  Sparkles,
+  Gift,
+  GraduationCap,
+  History,
 } from 'lucide-react';
-import type { Article, AudienceScope, StructuredAnswer } from '../../types/regulation';
 import { LIFE_TYPE_LABELS } from '../../types/life';
+import type { Article, AudienceScope, StructuredAnswer } from '../../types/regulation';
+import type { ActiveTab } from '../Layout/Sidebar';
 
 interface AnswerCardProps {
   answer: StructuredAnswer;
+  favoriteIds?: string[];
+  onToggleFavorite?: (id: string) => void;
   onOpenArticle: (article: Article) => void;
   onAskQuestion: (question: string) => void;
   onSwitchScope: (scope: AudienceScope) => void;
+  onNavigateTab?: (tab: ActiveTab) => void;
+}
+
+interface FeatureShortcut {
+  label: string;
+  desc: string;
+  tab: ActiveTab;
+  icon: typeof Calculator;
+}
+
+/** Suggests ONLY actually implemented features relevant to the answer's topic. */
+function getContextualShortcuts(answer: StructuredAnswer): FeatureShortcut[] {
+  const shortcuts: FeatureShortcut[] = [];
+  const added = new Set<string>();
+  const add = (s: FeatureShortcut) => {
+    const key = `${s.tab}:${s.label}`;
+    if (!added.has(key)) {
+      added.add(key);
+      shortcuts.push(s);
+    }
+  };
+
+  const primaryId = answer.primaryArticle?.id ?? '';
+  const q = answer.query;
+
+  if (primaryId === 'DKU-2-1-2-ARTICLE-7' || /재수강|씨플|c\+/i.test(q)) {
+    add({
+      label: '재수강 시뮬레이터 열기',
+      desc: '학칙 제7조(A 상한·6학점)를 반영해 평점 변화를 계산해 보세요',
+      tab: 'gpa',
+      icon: Calculator,
+    });
+  }
+  if (primaryId === 'DKU-2-1-2-ARTICLE-7-3' || /학점포기|과목.*삭제|성적.*삭제/.test(q)) {
+    add({
+      label: '학점포기 시뮬레이터 열기',
+      desc: '학칙 제7조의3(4학기·6학점·W 표기) 조건을 시뮬레이션하세요',
+      tab: 'gpa',
+      icon: Calculator,
+    });
+  }
+  if (
+    primaryId === 'DKU-2-1-1-ARTICLE-47' ||
+    primaryId === 'DKU-2-1-2-ARTICLE-53-2' ||
+    /졸업|유예|수료/.test(q)
+  ) {
+    add({
+      label: '졸업 준비 체크리스트 열기',
+      desc: '졸업·수료·유예·초과학기 비교 및 자가 점검',
+      tab: 'graduation',
+      icon: GraduationCap,
+    });
+  }
+  if (/휴학|복학|전과|전부|다전공|공결|유고결석|증명서/.test(q)) {
+    add({
+      label: '학사행정 신청 가이드 보기',
+      desc: '신청 절차, 필요 서류, 담당 부서 안내',
+      tab: 'guides',
+      icon: ClipboardList,
+    });
+  }
+  if (answer.lifeItems?.some((h) => h.item.type === 'student_benefit') || /ms\s*365|오피스|matlab|spss|소프트웨어/i.test(q)) {
+    add({
+      label: '학교 혜택 전체 보기',
+      desc: '무료 소프트웨어 및 IT4U 이용 자격 확인',
+      tab: 'benefits',
+      icon: Gift,
+    });
+  }
+  if (/개정|변경|부칙/.test(q)) {
+    add({
+      label: '학칙 개정사항 보기',
+      desc: '최근(2024~2026) 공식 부칙 및 시행일 확인',
+      tab: 'revisions',
+      icon: History,
+    });
+  }
+
+  return shortcuts.slice(0, 2);
 }
 
 export function AnswerCard({
   answer,
+  favoriteIds = [],
+  onToggleFavorite,
   onOpenArticle,
   onAskQuestion,
   onSwitchScope,
+  onNavigateTab,
 }: AnswerCardProps) {
   const [showOriginal, setShowOriginal] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const lifeHits = answer.lifeItems ?? [];
+  const shortcuts = getContextualShortcuts(answer);
 
   const handleCopy = async () => {
     const primary = answer.primaryArticle;
@@ -47,173 +139,164 @@ export function AnswerCard({
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Ignore clipboard errors in restricted contexts
+      // ignore
     }
   };
 
-  const lifeHits = answer.lifeItems ?? [];
-
+  /* ==================== CASE 1: LIFE GUIDE ONLY (NO FORMAL REGULATION) ==================== */
   if (!answer.isGrounded || !answer.primaryArticle) {
     if (lifeHits.length > 0) {
       return (
-        <div className="space-y-3 rounded-2xl border border-blue-200 bg-white p-4 shadow-xs sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-            <div className="flex items-center gap-1.5 text-xs">
-              <span className="rounded bg-blue-50 px-2 py-0.5 font-bold text-[#14499b]">
-                학교 안내 · 혜택 검색 결과
-              </span>
-              <span className="text-slate-500">
-                (공식 학칙 조항 대신 단국대학교 공식 안내·서비스 정보를 찾았습니다)
-              </span>
-            </div>
-            <span className="text-[11px] text-slate-400">{answer.latencyMs}ms</span>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <span className="inline-flex items-center rounded-md bg-[#eef4ff] px-2.5 py-1 text-[12px] font-semibold text-[#102e60]">
+              학교 안내 · 혜택 기반 답변
+            </span>
+            <p className="text-[16px] leading-[1.7] text-[#172033]">{lifeHits[0].item.summary}</p>
           </div>
 
           <div className="space-y-2.5">
-            {lifeHits.map(({ item }) => (
+            {lifeHits.map(({ item }, idx) => (
               <div
                 key={item.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs"
+                className="rounded-2xl border border-[#e2e8f0] bg-white p-4 text-[14px]"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded bg-[#0a2a5e] px-2 py-0.5 text-[10px] font-bold text-white">
+                  <div className="flex items-center gap-2">
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#102e60] text-[11px] font-bold text-white">
+                      {idx + 1}
+                    </span>
+                    <span className="rounded bg-[#eef4ff] px-2 py-0.5 text-[12px] font-semibold text-[#102e60]">
                       {LIFE_TYPE_LABELS[item.type]}
                     </span>
-                    <span className="text-sm font-bold text-slate-900">{item.title}</span>
+                    <span className="font-bold text-[#172033]">{item.title}</span>
                   </div>
                   <a
                     href={item.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-[#14499b] hover:underline"
+                    className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#2563eb] hover:underline"
                   >
                     공식 페이지
-                    <ExternalLink className="h-3 w-3" />
+                    <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 </div>
-                <p className="mt-1.5 leading-relaxed text-slate-700">{item.summary}</p>
-                <p className="mt-1.5 text-[11px] text-slate-500">
+                <p className="mt-2 leading-relaxed text-[#475569]">{item.summary}</p>
+                {item.application_steps.length > 0 && (
+                  <ol className="mt-2.5 list-decimal space-y-1 pl-5 text-[13px] text-[#475569]">
+                    {item.application_steps.map((s, i) => (
+                      <li key={i}>{s}</li>
+                    ))}
+                  </ol>
+                )}
+                <p className="mt-2.5 text-[12px] text-[#64748b]">
                   비용: {item.cost} · 담당: {item.department} · 확인일: {item.last_verified_at}
                 </p>
               </div>
             ))}
           </div>
+
+          {shortcuts.length > 0 && onNavigateTab && (
+            <div className="flex flex-wrap gap-2">
+              {shortcuts.map(({ label, tab, icon: Icon }) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => onNavigateTab(tab)}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-[13px] font-semibold text-[#102e60] hover:border-[#2563eb] hover:bg-[#eef4ff]"
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       );
     }
 
+    /* ==================== CASE 2: UNGROUNDED / NO MATCH ==================== */
     return (
-      <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-xs">
+      <div className="space-y-3 rounded-2xl border border-amber-200 bg-white p-5">
         <div className="flex items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-          <div className="space-y-2.5 text-sm">
-            <p className="font-semibold text-slate-900">{answer.coreAnswer}</p>
-            <ul className="list-disc space-y-1 pl-4 text-xs text-slate-600">
+          <AlertTriangle className="mt-1 h-5 w-5 shrink-0 text-amber-600" />
+          <div className="space-y-2.5">
+            <p className="text-[16px] leading-[1.7] font-semibold text-[#172033]">
+              {answer.coreAnswer}
+            </p>
+            <ul className="list-disc space-y-1 pl-5 text-[14px] text-[#64748b]">
               {answer.additionalNotes.map((note, i) => (
                 <li key={i}>{note}</li>
               ))}
             </ul>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="pt-1">
               <a
                 href={answer.officialSourceUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg bg-[#0a2a5e] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#14499b]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#102e60] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#0b2247]"
               >
-                규정관리시스템 바로가기
+                단국대 규정관리시스템 바로가기
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             </div>
-            {answer.suggestedQuestions.length > 0 && (
-              <div className="pt-2">
-                <p className="mb-1.5 text-xs font-semibold text-slate-500">이런 질문은 어떠세요?</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {answer.suggestedQuestions.map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => onAskQuestion(q)}
-                      className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700 hover:border-[#14499b] hover:text-[#0a2a5e]"
-                    >
-                      {q}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>
     );
   }
 
+  /* ==================== CASE 3: GROUNDED OFFICIAL REGULATION ANSWER ==================== */
   const primary = answer.primaryArticle;
+  const isBookmarked = favoriteIds.includes(primary.id);
+  const allCitedArticles: Article[] = [primary, ...answer.secondaryArticles.slice(0, 2)];
 
   return (
-    <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
-      {/* Top meta strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="rounded-md bg-[#0a2a5e] px-2 py-0.5 font-semibold text-white">
-            {primary.regulation_name} {primary.article_number}
+    <div className="space-y-5">
+      {/* 1. Core Answer (Clean 16px editorial prose, line-height 1.7) */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center gap-2 text-[13px]">
+          <span className="rounded-md bg-[#102e60] px-2.5 py-0.5 font-semibold text-white">
+            공식 규정
           </span>
-          <span className="font-semibold text-slate-800">{primary.article_title}</span>
-          <span className="rounded bg-blue-50 px-2 py-0.5 font-medium text-[#14499b]">
-            {answer.audienceLabel}
+          <span className="font-semibold text-[#102e60]">
+            {primary.regulation_name} {primary.article_number} ({primary.article_title})
           </span>
           {primary.review_status === 'verified' ? (
-            <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">
-              <CheckCircle2 className="h-3 w-3" />
+            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[12px] font-medium text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5" />
               검수 요약
             </span>
           ) : (
-            <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-600">
-              원문 기반
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[12px] font-medium text-[#64748b]">
+              원문 발췌
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] text-slate-500">
-          <span>
-            {answer.mode === 'hybrid' ? 'AI 하이브리드' : '키워드'} · {answer.latencyMs}ms
-          </span>
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-50"
-          >
-            {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-            {copied ? '복사됨' : '답변 복사'}
-          </button>
-        </div>
+        <p className="text-[16px] leading-[1.7] font-medium text-[#172033]">
+          {answer.coreAnswer}
+          <sup className="ml-1 font-bold text-[#2563eb]">[1]</sup>
+        </p>
       </div>
 
-      {/* 1. Core Answer */}
-      <div className="rounded-xl border border-blue-100 bg-[#e8f1fb]/60 p-3.5">
-        <div className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[#0a2a5e]">
-          <Sparkles className="h-3.5 w-3.5" />
-          핵심 답변
-        </div>
-        <p className="text-sm leading-relaxed font-medium text-slate-900">{answer.coreAnswer}</p>
-      </div>
-
-      {/* Scope clarification prompt if needed */}
+      {/* Scope clarification banner if 'all' returned mixed undergrad/grad */}
       {answer.needsScopeClarification && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs text-indigo-950">
-          <span>학부와 대학원 규정이 다를 수 있습니다. 해당 과정을 선택해 다시 확인해 보세요.</span>
-          <div className="flex gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-[#eef4ff] px-4 py-3 text-[14px] text-[#102e60]">
+          <span>학부와 대학원 규정이 다를 수 있습니다. 해당 과정을 선택해 보세요.</span>
+          <div className="flex gap-2">
             <button
               type="button"
               onClick={() => onSwitchScope('undergraduate')}
-              className="rounded-lg bg-white px-2.5 py-1 font-semibold text-[#0a2a5e] shadow-xs hover:bg-blue-50"
+              className="min-h-[36px] rounded-lg bg-white px-3 py-1 text-[13px] font-semibold text-[#102e60] hover:bg-blue-50"
             >
               학부생 기준
             </button>
             <button
               type="button"
               onClick={() => onSwitchScope('graduate')}
-              className="rounded-lg bg-white px-2.5 py-1 font-semibold text-[#0a2a5e] shadow-xs hover:bg-blue-50"
+              className="min-h-[36px] rounded-lg bg-white px-3 py-1 text-[13px] font-semibold text-[#102e60] hover:bg-blue-50"
             >
               대학원생 기준
             </button>
@@ -221,193 +304,198 @@ export function AnswerCard({
         </div>
       )}
 
-      {/* 2. Conditions & Exceptions */}
-      {(answer.conditions.length > 0 || answer.exceptions.length > 0) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {answer.conditions.length > 0 && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-              <h4 className="mb-2 text-xs font-bold text-slate-800">세부 조건 및 기준</h4>
-              <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-slate-700">
-                {answer.conditions.map((c, i) => (
-                  <li key={i}>{c}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {answer.exceptions.length > 0 && (
-            <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-3.5">
-              <h4 className="mb-2 text-xs font-bold text-amber-900">예외사항 및 주의점</h4>
-              <ul className="list-disc space-y-1.5 pl-4 text-xs leading-relaxed text-amber-950">
-                {answer.exceptions.map((e, i) => (
-                  <li key={i}>{e}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+      {/* 2. Conditions & Exceptions (Clean left-border hierarchy, not heavy nested cards) */}
+      {answer.conditions.length > 0 && (
+        <div className="border-l-2 border-[#2563eb] pl-4">
+          <h3 className="mb-1.5 text-[14px] font-bold text-[#102e60]">적용 조건 및 세부 기준</h3>
+          <ul className="list-disc space-y-1.5 pl-4 text-[15px] leading-[1.65] text-[#172033]">
+            {answer.conditions.map((c, i) => (
+              <li key={i}>{c}</li>
+            ))}
+          </ul>
         </div>
       )}
 
-      {/* 3. Inline structured tables if present */}
+      {answer.exceptions.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+          <h3 className="mb-1.5 text-[14px] font-bold text-amber-950">예외사항 및 주의점</h3>
+          <ul className="list-disc space-y-1.5 pl-4 text-[15px] leading-[1.65] text-amber-950">
+            {answer.exceptions.map((e, i) => (
+              <li key={i}>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* 3. Inline Table (Only when the official article has tabular rules) */}
       {answer.tables.length > 0 && (
-        <div className="space-y-2">
-          <h4 className="text-xs font-bold text-slate-700">조항 내 기준표</h4>
-          {answer.tables.slice(0, 1).map((tbl) => (
-            <div key={tbl.id} className="overflow-x-auto rounded-lg border border-slate-200">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700">
-                  <tr>
-                    {tbl.headers.map((h, i) => (
-                      <th key={i} className="border-b border-slate-200 px-2.5 py-1.5 font-semibold">
-                        {h || '-'}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {tbl.rows.slice(0, 8).map((row, ri) => (
-                    <tr key={ri} className="border-b border-slate-100 last:border-0">
-                      {row.map((cell, ci) => (
-                        <td key={ci} className="px-2.5 py-1.5 text-slate-700">
-                          {cell}
-                        </td>
-                      ))}
-                    </tr>
+        <div className="overflow-x-auto rounded-xl border border-[#e2e8f0] bg-white">
+          <table className="w-full border-collapse text-left text-[13px]">
+            <thead className="bg-[#f5f7fa] text-[#172033]">
+              <tr>
+                {answer.tables[0].headers.map((h, i) => (
+                  <th key={i} className="border-b border-[#e2e8f0] px-3 py-2 font-semibold">
+                    {h || '-'}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {answer.tables[0].rows.slice(0, 8).map((row, ri) => (
+                <tr key={ri} className="border-b border-slate-100 last:border-0">
+                  {row.map((cell, ci) => (
+                    <td key={ci} className="px-3 py-2 text-[#475569]">
+                      {cell}
+                    </td>
                   ))}
-                </tbody>
-              </table>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* 4. Perplexity-style Numbered Official Citations & Expandable Verbatim Text */}
+      <div className="rounded-2xl border border-[#e2e8f0] bg-white p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+          <span className="text-[13px] font-bold text-[#102e60]">공식 근거 및 출처</span>
+          <div className="flex items-center gap-1.5">
+            {onToggleFavorite && (
+              <button
+                type="button"
+                onClick={() => onToggleFavorite(primary.id)}
+                className={`inline-flex min-h-[34px] items-center gap-1 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition ${
+                  isBookmarked
+                    ? 'border-amber-200 bg-amber-50 text-amber-700'
+                    : 'border-[#e2e8f0] text-[#64748b] hover:bg-[#f5f7fa]'
+                }`}
+              >
+                <Bookmark className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`} />
+                {isBookmarked ? '저장됨' : '즐겨찾기'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#e2e8f0] px-2.5 py-1 text-[12px] font-medium text-[#64748b] hover:bg-[#f5f7fa]"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? '복사됨' : '복사'}
+            </button>
+          </div>
+        </div>
+
+        {/* Numbered Citation List */}
+        <div className="space-y-2">
+          {allCitedArticles.map((art, idx) => (
+            <div
+              key={art.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#f5f7fa] px-3 py-2.5 text-[13px]"
+            >
+              <button
+                type="button"
+                onClick={() => onOpenArticle(art)}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left hover:text-[#2563eb]"
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#102e60] text-[11px] font-bold text-white">
+                  {idx + 1}
+                </span>
+                <span className="truncate font-semibold text-[#172033]">
+                  {art.regulation_name} ({art.regulation_id}) {art.article_number} {art.article_title}
+                </span>
+              </button>
+              <span className="text-[12px] text-[#64748b]">
+                {art.audience === 'undergraduate' ? '학부' : '대학원'} · 개정 {art.revision_date}
+              </span>
             </div>
           ))}
         </div>
-      )}
 
-      {/* 4. Expandable Verbatim Original Text */}
-      <div className="rounded-xl border border-slate-200">
-        <button
-          type="button"
-          onClick={() => setShowOriginal((v) => !v)}
-          className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          <span className="flex items-center gap-1.5">
-            <BookOpen className="h-3.5 w-3.5 text-[#14499b]" />
-            원문 펼쳐보기 ({primary.regulation_name} {primary.article_number}, p.
-            {primary.source_locator.page_start})
-          </span>
-          {showOriginal ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-        </button>
+        {/* Expandable Verbatim Text + Official Link */}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-[13px]">
+          <button
+            type="button"
+            onClick={() => setShowOriginal((v) => !v)}
+            className="inline-flex min-h-[36px] items-center gap-1.5 font-semibold text-[#102e60] hover:text-[#2563eb]"
+          >
+            <BookOpen className="h-4 w-4" />
+            {showOriginal ? '조항 원문 접기' : `조항 원문 펼치기 (p.${primary.source_locator.page_start})`}
+            {showOriginal ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </button>
+
+          <a
+            href={answer.officialSourceUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[36px] items-center gap-1 font-semibold text-[#2563eb] hover:underline"
+          >
+            단국대 규정관리시스템
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+
         {showOriginal && (
-          <div className="border-t border-slate-200 bg-slate-50 px-3.5 py-3 text-xs leading-relaxed whitespace-pre-wrap text-slate-800">
+          <div className="mt-2.5 rounded-xl bg-[#f5f7fa] p-4 text-[14px] leading-[1.7] whitespace-pre-wrap text-[#172033]">
             {primary.display_text || primary.original_text}
           </div>
         )}
       </div>
 
-      {/* 5. Secondary candidates & Related Articles */}
-      {(answer.secondaryArticles.length > 0 || answer.relatedArticles.length > 0) && (
-        <div className="space-y-2 pt-1">
-          <h4 className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-            <Link2 className="h-3.5 w-3.5 text-[#14499b]" />
-            함께 확인하면 좋은 관련 조항
-          </h4>
-          <div className="flex flex-wrap gap-1.5">
-            {answer.secondaryArticles.map((art) => (
-              <button
-                key={art.id}
-                type="button"
-                onClick={() => onOpenArticle(art)}
-                className="rounded-lg border border-blue-200 bg-blue-50/50 px-2.5 py-1.5 text-left text-xs text-slate-800 hover:border-[#14499b] hover:bg-blue-50"
-              >
-                <span className="mr-1 text-[10px] font-bold text-[#14499b]">검색후보</span>
-                {art.regulation_name} {art.article_number}({art.article_title})
-              </button>
-            ))}
-            {answer.relatedArticles.map(({ article, type }) => (
-              <button
-                key={article.id}
-                type="button"
-                onClick={() => onOpenArticle(article)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-left text-xs text-slate-700 hover:border-[#14499b] hover:text-[#0a2a5e]"
-              >
-                <span className="mr-1 text-[10px] font-semibold text-slate-500">
-                  {type === 'direct_reference'
-                    ? '직접참조'
-                    : type === 'regulation_pair'
-                      ? '학칙·세칙'
-                      : '관련주제'}
-                </span>
-                {article.regulation_name} {article.article_number}({article.article_title})
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 6. Related Campus Life Guides / Benefits (Unified Search) */}
-      {lifeHits.length > 0 && (
-        <div className="space-y-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3.5">
-          <h4 className="text-xs font-bold text-[#0a2a5e]">
-            함께 확인하는 학교 안내 · 신청 가이드 · 혜택 (일반 안내)
-          </h4>
-          <div className="grid gap-2 sm:grid-cols-2">
+      {/* 5. Related Feature Deep Links & Related Official Guides (Subtle, secondary to core answer) */}
+      {(shortcuts.length > 0 || lifeHits.length > 0) && (
+        <div className="space-y-2">
+          <p className="text-[13px] font-semibold text-[#64748b]">관련 기능 및 학교 안내</p>
+          <div className="flex flex-wrap gap-2">
+            {onNavigateTab &&
+              shortcuts.map(({ label, tab, icon: Icon }) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => onNavigateTab(tab)}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#cbd5e1] bg-white px-3.5 py-2 text-[13px] font-semibold text-[#102e60] transition hover:border-[#2563eb] hover:bg-[#eef4ff]"
+                >
+                  <Icon className="h-4 w-4 text-[#2563eb]" />
+                  <span>{label}</span>
+                  <ArrowRight className="h-3.5 w-3.5 text-[#64748b]" />
+                </button>
+              ))}
             {lifeHits.slice(0, 2).map(({ item }) => (
               <a
                 key={item.id}
                 href={item.source_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="rounded-xl border border-blue-200/70 bg-white p-3 text-xs transition hover:border-[#14499b]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#e2e8f0] bg-white px-3.5 py-2 text-[13px] font-medium text-[#172033] transition hover:border-[#2563eb]"
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-[#14499b]">
-                    {LIFE_TYPE_LABELS[item.type]}
-                  </span>
-                  <ExternalLink className="h-3 w-3 text-slate-400" />
-                </div>
-                <p className="mt-1 font-bold text-slate-900">{item.title}</p>
-                <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-600">{item.summary}</p>
+                <span className="rounded bg-[#eef4ff] px-1.5 py-0.5 text-[11px] font-semibold text-[#102e60]">
+                  {LIFE_TYPE_LABELS[item.type]}
+                </span>
+                <span>{item.title}</span>
+                <ExternalLink className="h-3.5 w-3.5 text-[#64748b]" />
               </a>
             ))}
           </div>
         </div>
       )}
 
-      {/* 7. Additional Notes */}
+      {/* 6. Additional Notes (subtle) */}
       {answer.additionalNotes.length > 0 && (
-        <div className="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+        <div className="text-[13px] leading-relaxed text-[#64748b]">
           {answer.additionalNotes.map((n, i) => (
-            <p key={i}>• {n}</p>
+            <p key={i}>※ {n}</p>
           ))}
         </div>
       )}
 
-      {/* 7. Footer: Dates & Official Source */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500">
-        <div className="flex items-center gap-2">
-          <Calendar className="h-3.5 w-3.5" />
-          <span>개정일: {answer.revisionDate ?? '-'}</span>
-          {answer.effectiveDate && <span>· 시행일: {answer.effectiveDate}</span>}
-          <span>· 규정번호 {primary.regulation_id}</span>
-        </div>
-        <a
-          href={answer.officialSourceUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-semibold text-[#14499b] hover:underline"
-        >
-          공식 규정관리시스템
-          <ExternalLink className="h-3 w-3" />
-        </a>
-      </div>
-
-      {/* 8. Follow-up Questions */}
+      {/* 7. Suggested Follow-up Questions */}
       {answer.suggestedQuestions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 pt-1">
-          <span className="text-[11px] font-semibold text-slate-400">관련 질문:</span>
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           {answer.suggestedQuestions.map((q) => (
             <button
               key={q}
               type="button"
               onClick={() => onAskQuestion(q)}
-              className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700 hover:border-[#14499b] hover:bg-blue-50 hover:text-[#0a2a5e]"
+              className="min-h-[38px] rounded-full border border-[#e2e8f0] bg-white px-3.5 py-1.5 text-[13px] font-medium text-[#172033] transition hover:border-[#2563eb] hover:bg-[#eef4ff] hover:text-[#102e60]"
             >
               {q}
             </button>

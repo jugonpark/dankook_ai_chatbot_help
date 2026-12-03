@@ -60,10 +60,10 @@ export function LifeCatalogPage({
   }, [items, types, onlyForMyRole, profile, onlyFavorites, favoriteIds, query]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6">
+    <div className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6 sm:px-6">
       <div>
-        <h1 className="text-xl font-bold text-[#0a2a5e]">{title}</h1>
-        <p className="mt-1 text-xs text-slate-600">{description}</p>
+        <h1 className="text-[24px] font-bold text-[#102e60] sm:text-[28px]">{title}</h1>
+        <p className="mt-1.5 text-[15px] leading-relaxed text-[#64748b]">{description}</p>
       </div>
 
       {/* Filter Bar */}
@@ -75,7 +75,7 @@ export function LifeCatalogPage({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="키워드로 검색 (예: MS 365, 휴학, 장학금, 증명서…)"
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-xs text-slate-900 focus:border-[#14499b] focus:bg-white focus:outline-none"
+            className="min-h-[44px] w-full rounded-xl border border-[#e2e8f0] bg-[#f5f7fa] py-2 pr-3 pl-9 text-[15px] text-[#172033] focus:border-[#2563eb] focus:bg-white focus:outline-none"
           />
         </div>
 
