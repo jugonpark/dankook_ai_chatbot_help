@@ -2,6 +2,7 @@ import { Cpu, Menu, RefreshCw, SlidersHorizontal, WifiOff } from 'lucide-react';
 import { USER_ROLE_LABELS, type UserProfile } from '../../types/life';
 import { AI_MODE_LABELS, type AIMode, type LocalLLMProgress } from '../../types/localLLM';
 import type { AudienceScope, ModelProgress } from '../../types/regulation';
+import { DanitWordmark } from '../Brand/BrandMark';
 import type { ActiveTab } from './Sidebar';
 
 interface HeaderProps {
@@ -18,7 +19,7 @@ interface HeaderProps {
 }
 
 const TAB_TITLES: Record<ActiveTab, string> = {
-  chat: '단국學칙 AI',
+  chat: '단잇 (DAN:IT)',
   benefits: '학교 혜택',
   graduation: '졸업 준비',
   gpa: '학점 관리',
@@ -64,9 +65,13 @@ export function Header({
         >
           <Menu className="h-5 w-5" />
         </button>
-        <span className="truncate text-[16px] font-bold text-[#102e60]">
-          {TAB_TITLES[activeTab]}
-        </span>
+        {activeTab === 'chat' ? (
+          <DanitWordmark compact className="truncate" />
+        ) : (
+          <span className="truncate text-[16px] font-bold text-[var(--primary)]">
+            {TAB_TITLES[activeTab]}
+          </span>
+        )}
       </div>
 
       {/* Right: AI Mode Pill + Unified Student Settings */}

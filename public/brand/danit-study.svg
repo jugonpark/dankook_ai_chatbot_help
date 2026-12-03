@@ -1,0 +1,20 @@
+<svg width="120" height="120" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M17 55L19.5 61.5L26 64L19.5 66.5L17 73L14.5 66.5L8 64L14.5 61.5L17 55Z" fill="#FFC83D" />
+  <path d="M105 70L106.8 74.2L111 76L106.8 77.8L105 82L103.2 77.8L99 76L103.2 74.2L105 70Z" fill="#FFC83D" />
+  <rect x="12" y="80" width="28" height="10" rx="4" fill="#2F6EF7" stroke="#0B2D6B" stroke-width="3" />
+  <rect x="10" y="90" width="32" height="10" rx="4" fill="#FFC83D" stroke="#0B2D6B" stroke-width="3" />
+  <path d="M34 39C28.5 33 30.5 23 39 24.5C43 25.2 45.5 27.8 46.8 30.5C51.5 28.8 56.5 28 62 28C67.5 28 72.5 28.8 77.2 30.5C78.5 27.8 81 25.2 85 24.5C93.5 23 95.5 33 90 39C94.5 44.5 96.5 51.5 96.5 58.5C96.5 74.5 82 84.5 62 84.5C42 84.5 27.5 74.5 27.5 58.5C27.5 51.5 29.5 44.5 34 39Z" fill="#FFFFFF" stroke="#0B2D6B" stroke-width="4" stroke-linejoin="round" />
+  <path d="M40 24L62 15L84 23.5L62 31.5L40 24Z" fill="#1B438F" stroke="#0B2D6B" stroke-width="3.2" stroke-linejoin="round" />
+  <path d="M48 27.5V34C48 36.2 54.3 38 62 38C69.7 38 76 36.2 76 34V27.5" fill="#254E9E" stroke="#0B2D6B" stroke-width="3.2" stroke-linejoin="round" />
+  <path d="M76 24.5L80 35" stroke="#FFC83D" stroke-width="3.2" stroke-linecap="round" />
+  <circle cx="80.5" cy="36.5" r="2.8" fill="#FFC83D" />
+  <path d="M44 57C45.5 52.5 51.5 52.5 53 57" stroke="#0B2D6B" stroke-width="3.6" stroke-linecap="round" />
+  <path d="M71 57C72.5 52.5 78.5 52.5 80 57" stroke="#0B2D6B" stroke-width="3.6" stroke-linecap="round" />
+  <ellipse cx="41" cy="64" rx="5.5" ry="3.4" fill="#C7DCFF" />
+  <ellipse cx="83" cy="64" rx="5.5" ry="3.4" fill="#C7DCFF" />
+  <path d="M56.5 62C57.8 69 66.2 69 67.5 62Z" fill="#FF9B9B" stroke="#0B2D6B" stroke-width="3" stroke-linejoin="round" />
+  <path d="M27 84C39 79 51 80 62 86C73 80 85 79 97 84L101 102C88 97 74 98 62 104C50 98 36 97 23 102L27 84Z" fill="#E6F0FF" stroke="#0B2D6B" stroke-width="3.8" stroke-linejoin="round" />
+  <path d="M62 86V104" stroke="#0B2D6B" stroke-width="3.2" stroke-linecap="round" />
+  <ellipse cx="45" cy="83" rx="8.5" ry="6.5" fill="#FFFFFF" stroke="#0B2D6B" stroke-width="3.5" />
+  <ellipse cx="79" cy="83" rx="8.5" ry="6.5" fill="#FFFFFF" stroke="#0B2D6B" stroke-width="3.5" />
+</svg>

@@ -1,4 +1,5 @@
 import { Cpu, Database, ExternalLink, Lock, ShieldAlert } from 'lucide-react';
+import { BrandMark, DanitWordmark } from '../components/Brand/BrandMark';
 import type { Manifest, Regulation } from '../types/regulation';
 
 interface AboutPageProps {
@@ -10,17 +11,23 @@ export function AboutPage({ manifest, regulations }: AboutPageProps) {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-5 px-4 py-6">
       <div className="rounded-2xl border border-slate-200 bg-white p-6">
-        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold text-[#14499b]">
-          2026 CTL Championship 학생공모전 · 캠퍼스 생활 영역
-        </span>
-        <h1 className="mt-3 text-2xl font-bold text-[#0a2a5e]">
-          단국學칙 AI (DKU Rule Finder)
-        </h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-700">
-          단국대학교 학부생과 대학원생이 복잡한 학칙 및 시행세칙에서 필요한 규정을 자연어 질문으로
-          빠르게 찾고, 근거 조항·예외사항·공식 출처를 즉시 확인할 수 있도록 개발한 정적 웹 기반 AI
-          학칙 검색 서비스입니다.
-        </p>
+        <div className="flex flex-wrap items-center gap-4">
+          <BrandMark variant="guide" size={72} ariaLabel="단잇 안내 마스코트" className="shrink-0" />
+          <div className="min-w-0 flex-1">
+            <span className="rounded-full bg-[var(--accent-tint)] px-2.5 py-1 text-xs font-semibold text-[var(--primary)]">
+              2026 CTL Championship 학생공모전 · 비공식 학생 프로젝트
+            </span>
+            <div className="mt-2.5 flex flex-wrap items-baseline gap-2">
+              <DanitWordmark />
+              <span className="text-sm font-semibold text-[var(--accent)]">단국과 학생을 잇다</span>
+            </div>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
+              단잇(DAN:IT)은 단국대학교 학생을 위한 대학생활 AI 도우미입니다. 학칙·시행세칙,
+              학사행정, 졸업 준비, 학점 관리, 장학금, 학교 혜택을 외부 API 없이 브라우저에서 바로
+              찾을 수 있도록 돕습니다.
+            </p>
+          </div>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

@@ -1,6 +1,7 @@
 import { CheckCircle2, CheckSquare, Code2, ExternalLink, Info, Square, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AgentMeta } from '../../types/agent';
+import { BrandMark } from '../Brand/BrandMark';
 
 interface AgentResultPanelProps {
   agentMeta: AgentMeta;
@@ -97,12 +98,23 @@ export function AgentResultPanel({ agentMeta }: AgentResultPanelProps) {
       {card && (
         <div className="space-y-3.5 rounded-2xl border border-[#dbeafe] bg-[#f8fbff] p-4 shadow-2xs">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <div className="text-[12px] font-bold tracking-wide text-[var(--accent)]">
-                {card.title}
-              </div>
-              <div className="mt-0.5 text-[16px] font-bold text-[var(--primary)]">
-                {card.headline}
+            <div className="flex items-center gap-2.5">
+              <BrandMark
+                variant={
+                  card.kind === 'gpa_analysis' || card.kind === 'retake_vs_withdrawal'
+                    ? 'study'
+                    : 'guide'
+                }
+                size={40}
+                className="shrink-0"
+              />
+              <div>
+                <div className="text-[12px] font-bold tracking-wide text-[var(--accent)]">
+                  {card.title}
+                </div>
+                <div className="mt-0.5 text-[16px] font-bold text-[var(--primary)]">
+                  {card.headline}
+                </div>
               </div>
             </div>
 

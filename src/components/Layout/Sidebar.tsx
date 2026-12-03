@@ -27,7 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ChatSession } from '../../hooks/useChatSessions';
-import { BrandMark } from '../Brand/BrandMark';
+import { BrandMark, DanitWordmark } from '../Brand/BrandMark';
 
 export type ActiveTab =
   | 'chat'
@@ -149,12 +149,12 @@ export function Sidebar({
             onClick={handleNew}
             className="flex items-center gap-2.5 text-left"
           >
-            <BrandMark size={32} />
-            <div>
-              <span className="block text-[15px] font-bold tracking-tight text-[var(--primary)]">
-                단국學칙 AI
+            <BrandMark variant="compact" size={34} />
+            <div className="min-w-0">
+              <DanitWordmark compact />
+              <span className="block truncate text-[11px] text-[var(--text-secondary)]">
+                단국대학교 대학생활 AI 도우미
               </span>
-              <span className="block text-[11px] text-[var(--text-secondary)]">DKU Rule Finder</span>
             </div>
           </button>
         )}

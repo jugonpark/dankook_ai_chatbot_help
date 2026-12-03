@@ -9,7 +9,7 @@ import {
   Gift,
   GraduationCap,
 } from 'lucide-react';
-import { BrandMark } from '../components/Brand/BrandMark';
+import { BrandMark, DanitWordmark } from '../components/Brand/BrandMark';
 import { AnswerCard } from '../components/Chat/AnswerCard';
 import { ChatComposer } from '../components/Chat/ChatComposer';
 import type { ActiveTab } from '../components/Layout/Sidebar';
@@ -145,13 +145,25 @@ export function ChatPage({
     return (
       <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8 sm:py-12">
         <div className="w-full max-w-[760px] space-y-7">
-          {/* Clean Centered Brand Greeting */}
+          {/* Clean Centered DAN:IT Brand Greeting */}
           <div className="flex flex-col items-center text-center">
-            <BrandMark size={52} className="mb-4 shadow-sm" />
-            <h1 className="text-[28px] leading-tight font-bold tracking-tight text-[var(--text-primary)] sm:text-[36px]">
+            <BrandMark
+              variant="default"
+              size={88}
+              ariaLabel="단잇(DAN:IT) 곰 마스코트"
+              className="mb-3 drop-shadow-xs"
+            />
+            <div className="mb-2 flex flex-wrap items-center justify-center gap-2">
+              <DanitWordmark />
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-tint)] px-3 py-0.5 text-[12px] font-bold text-[var(--primary)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#FFC83D]" aria-hidden="true" />
+                단국과 학생을 잇다
+              </span>
+            </div>
+            <h1 className="text-[26px] leading-tight font-bold tracking-tight text-[var(--text-primary)] sm:text-[34px]">
               당신의 단국생활을 더 쉽게.
             </h1>
-            <p className="mt-2.5 text-[16px] text-[var(--text-secondary)]">
+            <p className="mt-2 text-[16px] text-[var(--text-secondary)]">
               입학부터 졸업까지, 무엇이든 물어보세요.
             </p>
           </div>
@@ -234,7 +246,7 @@ export function ChatPage({
               </div>
             ) : (
               <div key={msg.id} className="animate-msg-in flex items-start gap-3">
-                <BrandMark size={32} className="mt-0.5 shrink-0" />
+                <BrandMark variant="compact" size={32} className="mt-0.5 shrink-0" />
                 <div className="min-w-0 flex-1">
                   {msg.answer ? (
                     <AnswerCard
@@ -265,9 +277,9 @@ export function ChatPage({
 
           {isSearching && (
             <div className="animate-msg-in flex items-start gap-3" role="status" aria-live="polite">
-              <BrandMark size={32} className="shrink-0 animate-pulse" />
+              <BrandMark variant="compact" size={32} className="shrink-0 animate-pulse" />
               <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[15px] text-[var(--text-secondary)]">
-                공식 학칙과 학교 안내에서 근거를 확인하고 있습니다…
+                단잇이 공식 학칙과 학교 안내에서 근거를 확인하고 있어요…
               </div>
             </div>
           )}

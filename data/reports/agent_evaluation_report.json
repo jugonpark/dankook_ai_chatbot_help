@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T15:18:01.183Z",
+  "generatedAt": "2026-12-03T15:59:36.493Z",
   "mode": "rule_planner_agent_fast_mode",
   "note": "Deterministic Agent Orchestrator & Tool Registry evaluation (Fast Mode). Live browser WebGPU Qwen3.5-0.8B / 2B planner/explainer runs are separated and marked unverified until executed on a WebGPU GPU.",
   "totalScenarios": 14,
@@ -10,8 +10,8 @@
     "calculationAccuracy": 100,
     "invalidToolExecutionRate": 0,
     "unnecessaryToolCallRate": 0,
-    "avgLatencyMs": 3.43,
-    "p95LatencyMs": 12
+    "avgLatencyMs": 2.93,
+    "p95LatencyMs": 9
   },
   "scenarios": [
     {
@@ -23,7 +23,7 @@
       "calcAccurate": true,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 12
+      "latencyMs": 9
     },
     {
       "id": "S02",
@@ -34,7 +34,7 @@
       "calcAccurate": true,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 5
+      "latencyMs": 4
     },
     {
       "id": "S03",
@@ -45,7 +45,7 @@
       "calcAccurate": null,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 7
+      "latencyMs": 6
     },
     {
       "id": "S04",
@@ -89,7 +89,7 @@
       "calcAccurate": true,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "S08",
@@ -122,7 +122,7 @@
       "calcAccurate": null,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "S13",

@@ -1,30 +1,32 @@
 @import "tailwindcss";
 
 @theme {
-  --color-dku-primary: #102e60;
-  --color-dku-primary-hover: #0b2247;
-  --color-dku-accent: #2563eb;
+  --color-dku-primary: #0b2d6b;
+  --color-dku-primary-hover: #082252;
+  --color-dku-accent: #2f6ef7;
+  --color-dku-highlight: #ffc83d;
   --color-dku-bg: #f5f7fa;
   --color-dku-surface: #ffffff;
   --color-dku-surface-elevated: #f8fafc;
   --color-dku-text: #172033;
   --color-dku-muted: #64748b;
   --color-dku-border: #e2e8f0;
-  --color-dku-tint: #eef4ff;
+  --color-dku-tint: #e6f0ff;
   --color-dku-success: #059669;
   --color-dku-warning: #d97706;
   --color-dku-error: #dc2626;
 }
 
 :root {
-  /* Unified Semantic Design System Tokens */
+  /* Unified DAN:IT Brand Design System Tokens */
   --bg: #f5f7fa;
   --surface: #ffffff;
   --surface-elevated: #f8fafc;
-  --primary: #102e60;
-  --primary-hover: #0b2247;
-  --accent: #2563eb;
-  --accent-tint: #eef4ff;
+  --primary: #0b2d6b;
+  --primary-hover: #082252;
+  --accent: #2f6ef7;
+  --accent-tint: #e6f0ff;
+  --highlight: #ffc83d;
   --text-primary: #172033;
   --text-secondary: #64748b;
   --border: #e2e8f0;

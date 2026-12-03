@@ -192,3 +192,11 @@
   - `AgentResultPanel.tsx`: `22~24px` 강조 수치 + 4.5 만점 SVG 게이지 바, 체크리스트 진행률 바 및 `localStorage` 영속 저장.
   - `Sidebar.tsx` + `useChatSessions.ts`: 대화 제목 검색, 고정/해제, 인라인 이름 변경, 날짜별 그룹화(`고정됨`/`오늘`/`이전`), 삭제 전 확인, 모바일 Drawer `Escape` 닫기.
 - **문서화**: `README.md` 전면 개편, `docs/DESIGN_SYSTEM.md`, `docs/UI_POLISH_REPORT.md` 작성 완료.
+
+---
+
+### 단잇 (DAN:IT) 브랜드 리브랜딩 (완료)
+- **체크포인트 커밋**: `7442aa6`. 기존 검색·대화·Local LLM·Agent·데이터 구조 및 내부 저장 키 무변경 유지.
+- **개별 곰 마스코트 SVG 에셋 제작**: `src/components/Brand/BrandMark.tsx`(`default`, `compact`, `study`, `guide` + `DanitWordmark`), `public/brand/danit-{default,study,guide}.svg`, `public/favicon.svg`, `public/og-share.png`(1200×630 PNG).
+- **브랜드 팔레트 및 전역 UI 반영**: `#0B2D6B`, `#2F6EF7`, `#E6F0FF`, `#FFFFFF`, `#FFC83D` 토큰 적용, `Header`, `Sidebar`, `ChatPage`, `AgentResultPanel`, `AboutPage`, `AnswerCard`, `index.html`, `README.md` 전체를 **단잇 (DAN:IT) — 단국과 학생을 잇다**로 통일(비공식 학생 공모전 프로젝트 고지 유지).
+- **문서화**: `docs/BRAND_UPDATE_REPORT.md`, `docs/DESIGN_SYSTEM.md` 갱신 완료.

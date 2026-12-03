@@ -217,7 +217,7 @@ export function AnswerCard({
   const handleCopy = async () => {
     const primary = answer.primaryArticle;
     const lines = [
-      `[단국學칙 AI 검색 결과]`,
+      `[단잇 (DAN:IT) 검색 결과]`,
       `질문: ${answer.query}`,
       `핵심 답변: ${answer.coreAnswer}`,
       primary
