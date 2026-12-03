@@ -68,3 +68,15 @@
   - Perplexity형 번호 출처(`[1]`, `[2]`), 원문 펼치기/접기, 맥락형 기능 연결(`재수강 시뮬레이터 열기`, `졸업 준비 체크리스트 열기`, `학사행정 신청 가이드 보기` 등).
 - **검증 결과**: Pytest **3/3 PASSED**, Vitest **15/15 PASSED**, `tsc -b && vite build` **PASSED**.
 - **참고**: Chrome 원격 디버깅(`DevToolsActivePort`) 미활성화로 자동 스크린샷 캡처는 생략되었으며, 로컬 개발 서버(`http://localhost:5173/`)에서 직접 확인 가능합니다.
+
+---
+
+### Phase 4: API-Free Contextual Conversation Engine (완료)
+- **복구 커밋 확보**: `b1dcbf8` (`Checkpoint: Phase 3 Chatbot-First UI/UX redesign complete before Phase 4`).
+- **대화 엔진 모듈 구축 (`src/services/conversation/`)**:
+  - `dialogueState.ts` (`ConversationMemoryStore` 세션별 완전 격리), `entityExtractor.ts`, `topicTracker.ts`, `intentClassifier.ts` (19개 의도), `queryRewriter.ts` (생략형 후속 질문 재구성), `slotManager.ts` (학부/대학원 모호 질문 확인), `toolRouter.ts` (자연어 평점 계산 → `gpaCalculator.ts` 실행), `dialoguePolicy.ts`, `responseTemplates.ts` (4종 공식 제도 비교표 포함), `conversationEngine.ts`.
+- **Web Worker & UI 통합**: `search.worker.ts`에 `ConversationEngine` 연결 및 `RESET_CONVERSATION` 지원, `AnswerCard.tsx`에 맥락 반영 검색 안내·슬롯 선택지 버튼·제도 비교표·계산 결과 카드 추가.
+- **30개 다중 턴 시나리오(90턴) 실측 결과 (`data/reports/conversation_evaluation_report.json`)**:
+  - Policy/Intent **100%**, Topic Tracking **98.33%**, Contextual Retrieval Top-1 **92.42%** / Top-3 **100%**, Context Contamination **0%**, Out-of-Scope Refusal **100%**, 평균 응답 **1.14ms**.
+- **전체 테스트 & 빌드**: Pytest **3/3 PASSED**, Vitest **17/17 PASSED**, `tsc -b && vite build` **PASSED**.
+- **문서화**: `CONVERSATION_ARCHITECTURE.md`, `DIALOGUE_STATE_SCHEMA.md`, `CONVERSATION_TEST_REPORT.md`, `LOCAL_LLM_FEASIBILITY.md` 작성 완료. (선택적 P2 로컬 생성형 LLM은 타당성 검토 후 기본 비활성화·미구현 상태로 명확히 문서화함.)

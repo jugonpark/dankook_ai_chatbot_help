@@ -1,0 +1,300 @@
+import type { CampusOption, UserRole } from '../../types/life';
+import type {
+  ConversationMeta,
+  DialogueState,
+} from '../../types/conversation';
+import type { Article, AudienceScope, StructuredAnswer } from '../../types/regulation';
+import { UNGROUNDED_MESSAGE } from '../responseBuilder';
+import { decideDialoguePolicy } from './dialoguePolicy';
+import { ConversationMemoryStore } from './dialogueState';
+import { extractEntities } from './entityExtractor';
+import { classifyIntent } from './intentClassifier';
+import { rewriteContextualQuery } from './queryRewriter';
+import {
+  buildClarificationAnswer,
+  buildComparisonAnswer,
+  buildGratitudeAnswer,
+  buildGreetingAnswer,
+  buildSourceAnswer,
+  buildToolAnswer,
+  matchComparisonSpec,
+  tailorFollowUpCoreAnswer,
+} from './responseTemplates';
+import { checkMissingSlots } from './slotManager';
+import { runGpaCalculationTool } from './toolRouter';
+import { inferTopicFromArticle, resolveTopic } from './topicTracker';
+
+export type RetrievalDelegate = (
+  query: string,
+  effectiveScope: AudienceScope,
+  options: { role?: UserRole; campus?: CampusOption }
+) => Promise<StructuredAnswer>;
+
+export interface TurnInput {
+  conversationId: string;
+  query: string;
+  scope: AudienceScope;
+  role?: UserRole;
+  campus?: CampusOption;
+  grade?: number | null;
+  admissionYear?: number | null;
+}
+
+export class ConversationEngine {
+  private memory = new ConversationMemoryStore();
+  private articleMap: Map<string, Article>;
+
+  constructor(articleMap: Map<string, Article>) {
+    this.articleMap = articleMap;
+  }
+
+  public getState(conversationId: string): DialogueState | undefined {
+    return this.memory.getOrCreate(conversationId);
+  }
+
+  public resetConversation(conversationId: string): void {
+    this.memory.reset(conversationId);
+  }
+
+  public clearAll(): void {
+    this.memory.clearAll();
+  }
+
+  public async processTurn(
+    input: TurnInput,
+    retrieve: RetrievalDelegate
+  ): Promise<StructuredAnswer> {
+    const t0 = performance.now();
+    const state = this.memory.getOrCreate(input.conversationId, {
+      studentType: input.scope,
+      userRole: input.role,
+      campus: input.campus,
+      grade: input.grade,
+      admissionYear: input.admissionYear,
+    });
+
+    const query = input.query.trim();
+    const entities = extractEntities(query);
+    const topicRes = resolveTopic(query, state, entities);
+    const intent = classifyIntent(
+      query,
+      state,
+      entities,
+      topicRes.mentionedTopics,
+      topicRes.topicSwitched
+    );
+
+    // Determine effective audience scope:
+    // Latest explicit studentType in utterance overrides previous turn & default scope!
+    let effectiveScope: AudienceScope = input.scope;
+    if (entities.studentType) {
+      effectiveScope = entities.studentType;
+    } else if (
+      state.pendingClarification &&
+      /대학원|석사|박사/.test(query)
+    ) {
+      effectiveScope = 'graduate';
+    } else if (
+      state.pendingClarification &&
+      /학부|학사/.test(query)
+    ) {
+      effectiveScope = 'undergraduate';
+    } else if (
+      state.turnCount > 0 &&
+      !topicRes.topicSwitched &&
+      state.studentType !== 'all' &&
+      input.scope === 'all'
+    ) {
+      effectiveScope = state.studentType;
+    }
+
+    // Rewrite query with contextual memory (or keep original on new topic)
+    const rewrite = rewriteContextualQuery({
+      query,
+      state,
+      intent,
+      activeTopic: topicRes.activeTopic,
+      topicSwitched: topicRes.topicSwitched,
+      mentionedTopics: topicRes.mentionedTopics,
+      entities,
+    });
+
+    // Check optional tools, comparisons, and slot filling
+    const calculationResult =
+      intent === 'calculation' ? runGpaCalculationTool(query, entities) : null;
+    const comparisonSpec =
+      intent === 'comparison'
+        ? matchComparisonSpec(query, topicRes.mentionedTopics)
+        : null;
+    const clarification =
+      intent !== 'greeting' &&
+      intent !== 'gratitude' &&
+      intent !== 'out_of_scope' &&
+      intent !== 'calculation' &&
+      intent !== 'comparison' &&
+      intent !== 'source_request'
+        ? checkMissingSlots({
+            query,
+            scope: effectiveScope,
+            state,
+            activeTopic: topicRes.activeTopic,
+            entities,
+          })
+        : null;
+
+    const policyAction = decideDialoguePolicy({
+      intent,
+      state,
+      clarification,
+      calculationResult,
+      hasComparisonMatch: comparisonSpec !== null,
+      wasRewritten: rewrite.wasRewritten,
+    });
+
+    let answer: StructuredAnswer;
+    let nextPending = state.pendingClarification;
+    let quickReplies: string[] | undefined;
+
+    if (policyAction === 'GREET') {
+      answer = buildGreetingAnswer(query, effectiveScope);
+      nextPending = null;
+    } else if (policyAction === 'THANK') {
+      answer = buildGratitudeAnswer(query, effectiveScope);
+      nextPending = null;
+    } else if (policyAction === 'OUT_OF_SCOPE') {
+      answer = {
+        query,
+        scope: effectiveScope,
+        mode: 'lexical-only',
+        confidence: 'none',
+        latencyMs: 1,
+        isGrounded: false,
+        coreAnswer: UNGROUNDED_MESSAGE,
+        audienceLabel: '검색 범위 외 질문',
+        needsScopeClarification: false,
+        conditions: [],
+        exceptions: [],
+        primaryArticle: null,
+        secondaryArticles: [],
+        relatedArticles: [],
+        tables: [],
+        revisionDate: null,
+        effectiveDate: null,
+        additionalNotes: [
+          '등록된 문서는 단국대학교 학칙·시행세칙(학부·대학원) 4종 및 공식 학교 혜택·학사안내 정보입니다.',
+          '기숙사 통금·셔틀버스·식당·도서관 좌석 등 실시간 캠퍼스 생활 정보는 학교 홈페이지 공지사항을 확인해 주세요.',
+        ],
+        suggestedQuestions: [
+          'C+ 과목도 재수강할 수 있나요?',
+          '무료 MS 365 설치 방법 알려줘',
+        ],
+        officialSourceUrl: 'https://rule.dankook.ac.kr/',
+        hits: [],
+      };
+      nextPending = null;
+    } else if (policyAction === 'CLARIFY_SLOT' && clarification) {
+      answer = buildClarificationAnswer(query, effectiveScope, clarification);
+      nextPending = clarification;
+      quickReplies = clarification.options.map((o) => o.label);
+    } else if (policyAction === 'RUN_TOOL' && calculationResult) {
+      answer = buildToolAnswer(
+        query,
+        effectiveScope,
+        calculationResult,
+        this.articleMap.get('DKU-2-1-2-ARTICLE-12')
+      );
+      nextPending = null;
+    } else if (policyAction === 'COMPARE_SYSTEMS' && comparisonSpec) {
+      answer = buildComparisonAnswer(query, effectiveScope, comparisonSpec, this.articleMap);
+      nextPending = null;
+    } else if (policyAction === 'SHOW_SOURCE') {
+      answer = buildSourceAnswer(query, effectiveScope, state);
+      nextPending = null;
+    } else {
+      // SEARCH_RETRIEVAL or FOLLOW_UP_CONTEXT -> delegate to Hybrid Search Engine
+      const rawAnswer = await retrieve(rewrite.rewrittenQuery, effectiveScope, {
+        role: input.role,
+        campus: entities.campus ?? input.campus,
+      });
+
+      const isFollowUpTurn =
+        policyAction === 'FOLLOW_UP_CONTEXT' && !topicRes.topicSwitched && state.turnCount > 0;
+
+      answer = tailorFollowUpCoreAnswer(
+        { ...rawAnswer, query },
+        intent,
+        entities,
+        isFollowUpTurn
+      );
+      nextPending = null;
+    }
+
+    // Update DialogueState cleanly for next turn
+    const inferredTopic =
+      topicRes.activeTopic ??
+      inferTopicFromArticle(answer.primaryArticle) ??
+      (policyAction === 'OUT_OF_SCOPE' || policyAction === 'GREET' || policyAction === 'THANK'
+        ? state.activeTopic
+        : null);
+
+    const nextTurn = state.turnCount + 1;
+    state.previousTopic = topicRes.topicSwitched ? state.activeTopic : state.previousTopic;
+    if (policyAction !== 'GREET' && policyAction !== 'THANK' && policyAction !== 'OUT_OF_SCOPE') {
+      state.activeTopic = inferredTopic;
+    }
+    state.activeIntent = intent;
+    state.studentType = effectiveScope;
+    state.extractedEntities = topicRes.topicSwitched
+      ? entities
+      : { ...state.extractedEntities, ...entities };
+    if (entities.studentType) state.activeSlots.studentType = entities.studentType;
+    if (entities.degreeType) state.activeSlots.degreeType = entities.degreeType;
+    if (entities.collegeOrDept) state.activeSlots.collegeOrDept = entities.collegeOrDept;
+    state.missingSlots = nextPending ? [nextPending.slotName] : [];
+    state.previousQuery = query;
+    state.rewrittenQuery = rewrite.rewrittenQuery;
+    if (answer.primaryArticle) {
+      state.lastRetrievedArticles = [answer.primaryArticle, ...answer.secondaryArticles];
+    }
+    state.lastAnswerSummary = answer.coreAnswer;
+    state.pendingClarification = nextPending;
+    state.turnCount = nextTurn;
+    state.dialogueHistory = [
+      ...state.dialogueHistory.slice(-11),
+      {
+        turn: nextTurn,
+        userQuery: query,
+        rewrittenQuery: rewrite.rewrittenQuery,
+        intent,
+        topic: state.activeTopic,
+        policyAction,
+        primaryArticleId: answer.primaryArticle?.id ?? null,
+      },
+    ];
+    this.memory.save(state);
+
+    const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+    const meta: ConversationMeta = {
+      conversationId: input.conversationId,
+      turnCount: nextTurn,
+      intent,
+      topic: state.activeTopic,
+      previousTopic: state.previousTopic,
+      topicSwitched: topicRes.topicSwitched,
+      originalQuery: query,
+      rewrittenQuery: rewrite.rewrittenQuery,
+      wasRewritten: rewrite.wasRewritten,
+      policyAction,
+      extractedEntities: entities,
+      quickReplies,
+      comparisonTable: comparisonSpec?.table,
+      calculationResult: calculationResult ?? undefined,
+    };
+
+    return {
+      ...answer,
+      latencyMs,
+      conversationMeta: meta,
+    };
+  }
+}

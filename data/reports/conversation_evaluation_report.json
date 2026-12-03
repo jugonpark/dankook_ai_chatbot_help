@@ -1,0 +1,54 @@
+{
+  "evaluated_at": "2026-12-03T07:55:19.809Z",
+  "scenario_count": 30,
+  "total_turns": 90,
+  "metrics": {
+    "topic_tracking_accuracy": 98.33,
+    "policy_intent_accuracy": 100,
+    "contextual_retrieval_top1_accuracy": 92.42,
+    "contextual_retrieval_top3_accuracy": 100,
+    "contextual_rewrite_rate": 100,
+    "context_contamination_rate": 0,
+    "out_of_scope_refusal_accuracy": 100,
+    "multi_turn_scenario_success_rate": 83.33,
+    "mean_latency_ms": 1.14
+  },
+  "misses": [
+    {
+      "scenario": "S04",
+      "turn": 2,
+      "query": "학부야",
+      "reason": "article top1 expected=DKU-2-1-1-ARTICLE-47, got=DKU-2-1-2-ARTICLE-4 (rewritten=\"학부 졸업하려면 몇 학점 필요해?\")"
+    },
+    {
+      "scenario": "S09",
+      "turn": 2,
+      "query": "조기졸업 평점 기준은 몇 점이야?",
+      "reason": "article top1 expected=DKU-2-1-2-ARTICLE-40, got=DKU-2-1-2-ARTICLE-40-2 (rewritten=\"조기졸업 평점 기준은 몇 점이야?\")"
+    },
+    {
+      "scenario": "S09",
+      "turn": 3,
+      "query": "출처 원문 보여줘",
+      "reason": "article top1 expected=DKU-2-1-2-ARTICLE-40, got=DKU-2-1-2-ARTICLE-40-2 (rewritten=\"학부생 조기졸업 출처 원문 보여줘\")"
+    },
+    {
+      "scenario": "S21",
+      "turn": 2,
+      "query": "대학원 출석 인정 기준은 어떻게 돼?",
+      "reason": "topic expected=attendance, got=excused_absence"
+    },
+    {
+      "scenario": "S27",
+      "turn": 1,
+      "query": "조기졸업 신청 자격이 뭐야?",
+      "reason": "article top1 expected=DKU-2-1-2-ARTICLE-40, got=DKU-2-1-2-ARTICLE-40-2 (rewritten=\"조기졸업 신청 자격이 뭐야?\")"
+    },
+    {
+      "scenario": "S29",
+      "turn": 3,
+      "query": "학점포기 최대 몇 학점까지 돼?",
+      "reason": "article top1 expected=DKU-2-1-2-ARTICLE-7-3, got=DKU-2-1-2-ARTICLE-4 (rewritten=\"학점포기 최대 몇 학점까지 돼?\")"
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import type { ConversationMeta } from './conversation';
 import type { LifeSearchHit } from './life';
 
 export type Audience = 'undergraduate' | 'graduate';
@@ -197,6 +198,7 @@ export interface StructuredAnswer {
   officialSourceUrl: string;
   hits: RankedHit[];
   lifeItems?: LifeSearchHit[];
+  conversationMeta?: ConversationMeta;
 }
 
 export interface ChatMessage {

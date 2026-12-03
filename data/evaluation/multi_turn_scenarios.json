@@ -1,0 +1,302 @@
+[
+  {
+    "id": "S01",
+    "category": "topic_continuation_elliptical",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "재수강 조건이 뭐야?", "expected_topic": "retake", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7"] },
+      { "query": "그럼 몇 학점까지?", "expected_topic": "retake", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7"], "expect_rewritten": true },
+      { "query": "졸업유예 중에도 돼?", "expected_topic": "retake", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7"], "expect_rewritten": true }
+    ]
+  },
+  {
+    "id": "S02",
+    "category": "degree_switch_master_to_doctor",
+    "scope": "graduate",
+    "turns": [
+      { "query": "대학원 휴학 조건이 뭐야?", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-3-ARTICLE-17"] },
+      { "query": "박사는?", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-3-ARTICLE-17"], "expect_rewritten": true },
+      { "query": "근거 조항 보여줘", "expected_policy": "SHOW_SOURCE", "expected_article_ids": ["DKU-2-1-3-ARTICLE-17"] }
+    ]
+  },
+  {
+    "id": "S03",
+    "category": "credit_waiver_followup_exceptions",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "학점포기 방법 알려줘", "expected_topic": "credit_waiver", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-3"] },
+      { "query": "졸업유예 중에도 돼?", "expected_topic": "credit_waiver", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-3"], "expect_rewritten": true },
+      { "query": "의대생은?", "expected_topic": "credit_waiver", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-3"], "expect_rewritten": true }
+    ]
+  },
+  {
+    "id": "S04",
+    "category": "slot_filling_disambiguation",
+    "scope": "all",
+    "turns": [
+      { "query": "졸업하려면 몇 학점 필요해?", "expected_policy": "CLARIFY_SLOT" },
+      { "query": "학부야", "expected_topic": "graduation", "expected_article_ids": ["DKU-2-1-1-ARTICLE-47"], "expect_rewritten": true },
+      { "query": "졸업유예는 최대 몇 학기야?", "expected_topic": "graduation_deferral", "expected_article_ids": ["DKU-2-1-2-ARTICLE-53-2"] }
+    ]
+  },
+  {
+    "id": "S05",
+    "category": "slot_filling_graduate_path",
+    "scope": "all",
+    "turns": [
+      { "query": "휴학 몇 학기까지 가능해?", "expected_policy": "CLARIFY_SLOT" },
+      { "query": "대학원 기준", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-3-ARTICLE-17"], "expect_rewritten": true },
+      { "query": "박사는 몇 회야?", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-3-ARTICLE-17"] }
+    ]
+  },
+  {
+    "id": "S06",
+    "category": "topic_switch_no_contamination",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "C+ 과목 재수강할 수 있어?", "expected_topic": "retake", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7"] },
+      { "query": "그런데 학사경고 몇 번 받으면 제적돼?", "expected_topic": "probation_expulsion", "expected_article_ids": ["DKU-2-1-1-ARTICLE-26"], "expect_topic_switch": true },
+      { "query": "학사경고 자체는 어떤 경우에 받아?", "expected_topic": "probation_expulsion", "expected_article_ids": ["DKU-2-1-1-ARTICLE-27"] }
+    ]
+  },
+  {
+    "id": "S07",
+    "category": "two_system_comparison_retake_waiver",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "재수강이랑 학점포기 차이가 뭐야?", "expected_policy": "COMPARE_SYSTEMS", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7"] },
+      { "query": "그럼 학점포기는 몇 학기 이상이어야 해?", "expected_topic": "credit_waiver", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-3"] },
+      { "query": "방금 거 출처 알려줘", "expected_policy": "SHOW_SOURCE", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-3"] }
+    ]
+  },
+  {
+    "id": "S08",
+    "category": "two_system_comparison_leave_deferral",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "휴학이랑 졸업유예 비교해줘", "expected_policy": "COMPARE_SYSTEMS", "expected_article_ids": ["DKU-2-1-2-ARTICLE-15"] },
+      { "query": "졸업유예 최대 몇 학기까지 가능해?", "expected_topic": "graduation_deferral", "expected_article_ids": ["DKU-2-1-2-ARTICLE-53-2"] },
+      { "query": "고마워!", "expected_policy": "THANK" }
+    ]
+  },
+  {
+    "id": "S09",
+    "category": "two_system_comparison_grad_completion",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "졸업이랑 수료 차이가 뭐야?", "expected_policy": "COMPARE_SYSTEMS", "expected_article_ids": ["DKU-2-1-1-ARTICLE-47"] },
+      { "query": "조기졸업 평점 기준은 몇 점이야?", "expected_topic": "early_graduation", "expected_article_ids": ["DKU-2-1-2-ARTICLE-40"], "expect_topic_switch": true },
+      { "query": "출처 원문 보여줘", "expected_policy": "SHOW_SOURCE", "expected_article_ids": ["DKU-2-1-2-ARTICLE-40"] }
+    ]
+  },
+  {
+    "id": "S10",
+    "category": "tool_routing_gpa_calculation",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "지금 110학점에 평점 3.8인데 18학점을 4.0으로 받으면 전체 평점이 어떻게 돼?", "expected_policy": "RUN_TOOL" },
+      { "query": "현재 90학점에 평점 3.5인데 남은 30학점으로 3.7 되려면 몇 점 받아야 해?", "expected_policy": "RUN_TOOL" },
+      { "query": "감사합니다", "expected_policy": "THANK" }
+    ]
+  },
+  {
+    "id": "S11",
+    "category": "undergrad_to_grad_switch",
+    "scope": "all",
+    "turns": [
+      { "query": "학부생 한 학기 최대 수강학점은 몇 학점이야?", "expected_topic": "course_credits", "expected_article_ids": ["DKU-2-1-2-ARTICLE-4", "DKU-2-1-1-ARTICLE-31"] },
+      { "query": "대학원은?", "expected_topic": "course_credits", "expected_article_ids": ["DKU-2-1-3-ARTICLE-29", "DKU-2-1-4-ARTICLE-7"], "expect_rewritten": true },
+      { "query": "특수대학원은 몇 학점이야?", "expected_topic": "course_credits", "expected_article_ids": ["DKU-2-1-3-ARTICLE-29", "DKU-2-1-4-ARTICLE-7"] }
+    ]
+  },
+  {
+    "id": "S12",
+    "category": "master_doctor_combined_credits",
+    "scope": "graduate",
+    "turns": [
+      { "query": "석사과정은 몇 학점을 이수해야 하나요?", "expected_topic": "graduation", "expected_article_ids": ["DKU-2-1-4-ARTICLE-6"] },
+      { "query": "박사는?", "expected_topic": "graduation", "expected_article_ids": ["DKU-2-1-4-ARTICLE-6"], "expect_rewritten": true },
+      { "query": "통합과정은?", "expected_topic": "graduation", "expected_article_ids": ["DKU-2-1-4-ARTICLE-6"], "expect_rewritten": true }
+    ]
+  },
+  {
+    "id": "S13",
+    "category": "attendance_to_excused_absence",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "몇 번 결석하면 F를 받나요?", "expected_topic": "attendance", "expected_article_ids": ["DKU-2-1-1-ARTICLE-33"] },
+      { "query": "아파서 빠졌을 때 공결 신청 기한은 며칠이야?", "expected_topic": "excused_absence", "expected_article_ids": ["DKU-2-1-2-ARTICLE-12-2"], "expect_topic_switch": true },
+      { "query": "조항 원문 보여줘", "expected_policy": "SHOW_SOURCE", "expected_article_ids": ["DKU-2-1-2-ARTICLE-12-2"] }
+    ]
+  },
+  {
+    "id": "S14",
+    "category": "greeting_and_normal_flow",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "안녕하세요", "expected_policy": "GREET" },
+      { "query": "학부생 일반휴학 최대 몇 년까지 가능해?", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-2-ARTICLE-15"] },
+      { "query": "창업휴학도 횟수에 포함돼?", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-2-ARTICLE-15"] }
+    ]
+  },
+  {
+    "id": "S15",
+    "category": "out_of_scope_refusal",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "기숙사 통금 시간 알려줘", "expected_policy": "OUT_OF_SCOPE" },
+      { "query": "셔틀버스 시간표는?", "expected_policy": "OUT_OF_SCOPE" },
+      { "query": "그럼 C+ 재수강 조건 알려줘", "expected_topic": "retake", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7"] }
+    ]
+  },
+  {
+    "id": "S16",
+    "category": "condition_correction",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "학부 휴학 기간 알려줘", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-2-ARTICLE-15"] },
+      { "query": "아니 대학원이야", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-3-ARTICLE-17"], "expect_rewritten": true },
+      { "query": "고맙습니다", "expected_policy": "THANK" }
+    ]
+  },
+  {
+    "id": "S17",
+    "category": "semester_retake_followup",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "학기재수강은 몇 번까지 가능해?", "expected_topic": "semester_retake", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-2"] },
+      { "query": "의대생도 돼?", "expected_topic": "semester_retake", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-2"], "expect_rewritten": true },
+      { "query": "출처 알려줘", "expected_policy": "SHOW_SOURCE", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-2"] }
+    ]
+  },
+  {
+    "id": "S18",
+    "category": "student_benefits_flow",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "Microsoft 365 무료 오피스 어떻게 설치해?", "expected_topic": "student_benefit", "expect_life_hit": true },
+      { "query": "MATLAB도 무료로 쓸 수 있어?", "expected_topic": "student_benefit", "expect_life_hit": true },
+      { "query": "인터넷 증명발급 비용은 얼마야?", "expected_topic": "certificate", "expect_life_hit": true, "expect_topic_switch": true }
+    ]
+  },
+  {
+    "id": "S19",
+    "category": "scholarship_and_extracurricular",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "교내 성적장학금 신청 방법 알려줘", "expected_topic": "scholarship", "expect_life_hit": true },
+      { "query": "영웅스토리 비교과 마일리지는 뭐야?", "expected_topic": "extracurricular", "expect_life_hit": true, "expect_topic_switch": true },
+      { "query": "대학일자리플러스센터 취업 상담도 알려줘", "expected_topic": "career", "expect_life_hit": true, "expect_topic_switch": true }
+    ]
+  },
+  {
+    "id": "S20",
+    "category": "transfer_and_multimajor",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "전부(과)가 뭐야?", "expected_topic": "transfer", "expected_article_ids": ["DKU-2-1-1-ARTICLE-19"] },
+      { "query": "다전공 포기하면 주전공 학위 받을 수 있어?", "expected_topic": "multi_major", "expected_article_ids": ["DKU-2-1-2-ARTICLE-32"], "expect_topic_switch": true },
+      { "query": "근거 조항 알려줘", "expected_policy": "SHOW_SOURCE", "expected_article_ids": ["DKU-2-1-2-ARTICLE-32"] }
+    ]
+  },
+  {
+    "id": "S21",
+    "category": "master_vs_doctor_comparison",
+    "scope": "graduate",
+    "turns": [
+      { "query": "석사랑 박사 이수학점 비교해줘", "expected_policy": "COMPARE_SYSTEMS", "expected_article_ids": ["DKU-2-1-4-ARTICLE-6"] },
+      { "query": "대학원 출석 인정 기준은 어떻게 돼?", "expected_topic": "attendance", "expected_article_ids": ["DKU-2-1-3-ARTICLE-29"] },
+      { "query": "감사합니다!", "expected_policy": "THANK" }
+    ]
+  },
+  {
+    "id": "S22",
+    "category": "course_credits_exceptions",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "학기당 수강학점은 몇 학점이야?", "expected_topic": "course_credits", "expected_article_ids": ["DKU-2-1-2-ARTICLE-4"] },
+      { "query": "직전학기 평점 4.0 이상이면 몇 학점 추가돼?", "expected_topic": "course_credits", "expected_article_ids": ["DKU-2-1-2-ARTICLE-4"] },
+      { "query": "최저 수강학점은 몇 학점이야?", "expected_topic": "course_credits", "expected_article_ids": ["DKU-2-1-2-ARTICLE-4"] }
+    ]
+  },
+  {
+    "id": "S23",
+    "category": "graduate_expulsion_and_leave",
+    "scope": "graduate",
+    "turns": [
+      { "query": "대학원생은 어떤 경우에 제적되나요?", "expected_topic": "probation_expulsion", "expected_article_ids": ["DKU-2-1-3-ARTICLE-19"] },
+      { "query": "군복무로 휴학 횟수 초과할 수 있어?", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-3-ARTICLE-17"], "expect_topic_switch": true },
+      { "query": "조항 원문 보여줘", "expected_policy": "SHOW_SOURCE", "expected_article_ids": ["DKU-2-1-3-ARTICLE-17"] }
+    ]
+  },
+  {
+    "id": "S24",
+    "category": "explicit_article_reference_flow",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "학칙 제33조 알려줘", "expected_article_ids": ["DKU-2-1-1-ARTICLE-33"] },
+      { "query": "학칙 시행세칙 제7조의3도 보여줘", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-3"] },
+      { "query": "고마워", "expected_policy": "THANK" }
+    ]
+  },
+  {
+    "id": "S25",
+    "category": "marine_corps_exception",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "휴학 사유와 절차 알려줘", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-1-ARTICLE-21", "DKU-2-1-2-ARTICLE-15"] },
+      { "query": "해병대군사학과는?", "expected_topic": "leave_of_absence", "expected_article_ids": ["DKU-2-1-1-ARTICLE-21"], "expect_rewritten": true },
+      { "query": "출처 보여줘", "expected_policy": "SHOW_SOURCE", "expected_article_ids": ["DKU-2-1-1-ARTICLE-21"] }
+    ]
+  },
+  {
+    "id": "S26",
+    "category": "probation_reentry_exception",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "학고 기준이 뭐야?", "expected_topic": "probation_expulsion", "expected_article_ids": ["DKU-2-1-1-ARTICLE-27"] },
+      { "query": "그럼 몇 번 받으면 제적돼?", "expected_topic": "probation_expulsion", "expected_article_ids": ["DKU-2-1-1-ARTICLE-26"] },
+      { "query": "의대생도 똑같아?", "expected_topic": "probation_expulsion", "expected_article_ids": ["DKU-2-1-1-ARTICLE-27", "DKU-2-1-1-ARTICLE-26"], "expect_rewritten": true }
+    ]
+  },
+  {
+    "id": "S27",
+    "category": "early_graduation_and_deferral",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "조기졸업 신청 자격이 뭐야?", "expected_topic": "early_graduation", "expected_article_ids": ["DKU-2-1-2-ARTICLE-40"] },
+      { "query": "그럼 졸업을 미루려면 어떻게 해?", "expected_topic": "graduation_deferral", "expected_article_ids": ["DKU-2-1-2-ARTICLE-53-2"], "expect_topic_switch": true },
+      { "query": "최대 몇 학기까지 가능해?", "expected_topic": "graduation_deferral", "expected_article_ids": ["DKU-2-1-2-ARTICLE-53-2"], "expect_rewritten": true }
+    ]
+  },
+  {
+    "id": "S28",
+    "category": "return_to_school_and_leave",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "복학 신청 방법 알려줘", "expected_topic": "return_to_school", "expect_life_hit": true },
+      { "query": "휴학 신청은 어디서 해?", "expected_topic": "leave_of_absence", "expect_life_hit": true, "expect_topic_switch": true },
+      { "query": "잘 알겠어", "expected_policy": "THANK" }
+    ]
+  },
+  {
+    "id": "S29",
+    "category": "out_of_scope_mixed_with_in_scope",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "학생식당 오늘 점심 메뉴 뭐야?", "expected_policy": "OUT_OF_SCOPE" },
+      { "query": "도서관 열람실 좌석 예약 방법은?", "expected_policy": "OUT_OF_SCOPE" },
+      { "query": "학점포기 최대 몇 학점까지 돼?", "expected_topic": "credit_waiver", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7-3"] }
+    ]
+  },
+  {
+    "id": "S30",
+    "category": "session_reset_and_isolation",
+    "scope": "undergraduate",
+    "turns": [
+      { "query": "안녕", "expected_policy": "GREET" },
+      { "query": "재수강 최고 성적이 몇 등급이야?", "expected_topic": "retake", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7"] },
+      { "query": "타 대학 교류 수강으로도 돼?", "expected_topic": "retake", "expected_article_ids": ["DKU-2-1-2-ARTICLE-7"], "expect_rewritten": true }
+    ]
+  }
+]

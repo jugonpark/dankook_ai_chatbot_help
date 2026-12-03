@@ -30,6 +30,7 @@ export default function App() {
     recentAddenda,
     modelProgress,
     search,
+    resetConversation,
     retryLoadModel,
     recordRecentArticle,
   } = useRuleSearch();
@@ -86,6 +87,7 @@ export default function App() {
 
     try {
       const answer = await search(query, activeScope, {
+        conversationId: sessionIdAfterUser,
         role: profile.role,
         campus: profile.campus,
       });
@@ -128,9 +130,15 @@ export default function App() {
         onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         onCloseMobile={() => setMobileMenuOpen(false)}
         onSelectTab={setActiveTab}
-        onNewChat={startNewChat}
+        onNewChat={() => {
+          if (activeSessionId) resetConversation(activeSessionId);
+          startNewChat();
+        }}
         onSelectSession={selectSession}
-        onDeleteSession={deleteSession}
+        onDeleteSession={(id) => {
+          resetConversation(id);
+          deleteSession(id);
+        }}
       />
 
       {/* Main Content Shell */}

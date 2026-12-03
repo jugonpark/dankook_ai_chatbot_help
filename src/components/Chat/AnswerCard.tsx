@@ -122,6 +122,81 @@ export function AnswerCard({
 
   const lifeHits = answer.lifeItems ?? [];
   const shortcuts = getContextualShortcuts(answer);
+  const conv = answer.conversationMeta;
+
+  /* ==================== CASE 0: CONVERSATION POLICY DIRECT RESPONSES (GREET / THANK / CLARIFY / CALC) ==================== */
+  if (
+    conv &&
+    (conv.policyAction === 'GREET' ||
+      conv.policyAction === 'THANK' ||
+      conv.policyAction === 'CLARIFY_SLOT')
+  ) {
+    return (
+      <div className="space-y-3">
+        <p className="text-[16px] leading-[1.7] text-[#172033]">{answer.coreAnswer}</p>
+        {conv.quickReplies && conv.quickReplies.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {conv.quickReplies.map((label) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => onAskQuestion(label)}
+                className="min-h-[42px] rounded-xl border border-[#2563eb] bg-[#eef4ff] px-4 py-2 text-[14px] font-semibold text-[#102e60] transition hover:bg-[#102e60] hover:text-white"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {!conv.quickReplies && answer.suggestedQuestions.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {answer.suggestedQuestions.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => onAskQuestion(q)}
+                className="min-h-[38px] rounded-full border border-[#e2e8f0] bg-white px-3.5 py-1.5 text-[13px] font-medium text-[#172033] transition hover:border-[#2563eb] hover:bg-[#eef4ff]"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (conv?.policyAction === 'RUN_TOOL' && conv.calculationResult) {
+    const calc = conv.calculationResult;
+    return (
+      <div className="space-y-4">
+        <div className="rounded-2xl border border-[#cbd5e1] bg-white p-4 sm:p-5">
+          <span className="inline-flex items-center gap-1 rounded-md bg-[#102e60] px-2.5 py-0.5 text-[12px] font-semibold text-white">
+            <Calculator className="h-3.5 w-3.5" />
+            {calc.title}
+          </span>
+          <p className="mt-2.5 text-[18px] font-bold text-[#102e60]">{calc.headline}</p>
+          <ul className="mt-2.5 list-disc space-y-1 pl-5 text-[14px] text-[#172033]">
+            {calc.details.map((d, i) => (
+              <li key={i}>{d}</li>
+            ))}
+          </ul>
+          <p className="mt-3 text-[12px] text-[#64748b]">※ {calc.formulaNote}</p>
+        </div>
+        {onNavigateTab && (
+          <button
+            type="button"
+            onClick={() => onNavigateTab('gpa')}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-[#cbd5e1] bg-white px-3.5 py-2 text-[13px] font-semibold text-[#102e60] hover:border-[#2563eb] hover:bg-[#eef4ff]"
+          >
+            <Calculator className="h-4 w-4 text-[#2563eb]" />
+            학점 관리 시뮬레이터에서 재수강·학점포기까지 계산하기
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+    );
+  }
 
   const handleCopy = async () => {
     const primary = answer.primaryArticle;
@@ -279,7 +354,47 @@ export function AnswerCard({
           {answer.coreAnswer}
           <sup className="ml-1 font-bold text-[#2563eb]">[1]</sup>
         </p>
+
+        {conv?.wasRewritten && (
+          <p className="text-[12px] text-[#64748b]">
+            이전 대화 맥락 반영 검색: <span className="font-medium text-[#102e60]">“{conv.rewrittenQuery}”</span>
+          </p>
+        )}
       </div>
+
+      {/* Comparison Table (when policyAction === COMPARE_SYSTEMS) */}
+      {conv?.comparisonTable && (
+        <div className="overflow-x-auto rounded-xl border border-[#e2e8f0] bg-white">
+          <div className="border-b border-[#e2e8f0] bg-[#f5f7fa] px-3.5 py-2 text-[13px] font-bold text-[#102e60]">
+            {conv.comparisonTable.title}
+          </div>
+          <table className="w-full border-collapse text-left text-[13px]">
+            <thead className="bg-slate-50 text-[#172033]">
+              <tr>
+                {conv.comparisonTable.headers.map((h, i) => (
+                  <th key={i} className="border-b border-[#e2e8f0] px-3 py-2 font-semibold">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {conv.comparisonTable.rows.map((row, ri) => (
+                <tr key={ri} className="border-b border-slate-100 last:border-0">
+                  {row.map((cell, ci) => (
+                    <td
+                      key={ci}
+                      className={`px-3 py-2 ${ci === 0 ? 'font-semibold text-[#102e60]' : 'text-[#475569]'}`}
+                    >
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {/* Scope clarification banner if 'all' returned mixed undergrad/grad */}
       {answer.needsScopeClarification && (

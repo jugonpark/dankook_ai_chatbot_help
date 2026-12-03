@@ -19,6 +19,7 @@ import type {
   TableRecord,
 } from '../types/regulation';
 import { BrowserEmbeddingService } from '../services/embedding';
+import { ConversationEngine } from '../services/conversation/conversationEngine';
 import { fuseHybridResults } from '../services/hybridSearch';
 import { LexicalSearchEngine } from '../services/lexicalSearch';
 import { LifeSearchEngine } from '../services/lifeSearch';
@@ -28,9 +29,11 @@ import { SemanticSearchEngine } from '../services/semanticSearch';
 export type WorkerRequest =
   | { type: 'INIT'; baseUrl: string; autoLoadModel?: boolean }
   | { type: 'LOAD_MODEL' }
+  | { type: 'RESET_CONVERSATION'; conversationId: string }
   | {
       type: 'SEARCH';
       requestId: string;
+      conversationId?: string;
       query: string;
       scope: AudienceScope;
       role?: UserRole;
@@ -59,6 +62,7 @@ let tableMap = new Map<string, TableRecord>();
 let lexicalEngine: LexicalSearchEngine | null = null;
 let semanticEngine: SemanticSearchEngine | null = null;
 let lifeEngine: LifeSearchEngine | null = null;
+let conversationEngine: ConversationEngine | null = null;
 const embeddingService = new BrowserEmbeddingService();
 const queryEmbeddingCache = new Map<string, Float32Array>();
 
@@ -126,6 +130,7 @@ async function handleInit(baseUrl: string, autoLoadModel = true) {
     articleMap = new Map(articles.map((a) => [a.id, a]));
     tableMap = new Map(tables.map((t) => [t.id, t]));
     lexicalEngine = new LexicalSearchEngine(articles);
+    conversationEngine = new ConversationEngine(articleMap);
 
     // Load precomputed regulation vectors
     let vectorReady = false;
@@ -185,65 +190,81 @@ async function handleInit(baseUrl: string, autoLoadModel = true) {
   }
 }
 
+async function executeHybridRetrieval(
+  query: string,
+  scope: AudienceScope,
+  options: { role?: UserRole; campus?: CampusOption }
+): Promise<StructuredAnswer> {
+  const t0 = performance.now();
+  if (!lexicalEngine) {
+    throw new Error('검색 인덱스가 아직 준비되지 않았습니다.');
+  }
+
+  const lexicalHits = lexicalEngine.search(query, scope, 20);
+  let mode: SearchMode = 'lexical-only';
+  let finalHits = fuseHybridResults(lexicalHits, [], { topK: 8 });
+  let qVec: Float32Array | null = null;
+
+  if (semanticEngine && embeddingService.isReady() && manifest) {
+    try {
+      const cacheKey = query.trim().toLowerCase();
+      const cached = queryEmbeddingCache.get(cacheKey);
+      if (cached) {
+        qVec = cached;
+      } else {
+        qVec = await embeddingService.embedQuery(query, manifest.embedding.query_prefix);
+        if (queryEmbeddingCache.size > 100) {
+          const firstKey = queryEmbeddingCache.keys().next().value;
+          if (firstKey) queryEmbeddingCache.delete(firstKey);
+        }
+        queryEmbeddingCache.set(cacheKey, qVec);
+      }
+      const semanticHits = semanticEngine.search(qVec, scope, 20);
+      finalHits = fuseHybridResults(lexicalHits, semanticHits, { topK: 8 });
+      mode = 'hybrid';
+    } catch {
+      mode = 'lexical-only';
+      qVec = null;
+    }
+  }
+
+  const matchedLifeItems = lifeEngine
+    ? lifeEngine.search(query, qVec, { role: options.role, campus: options.campus, topK: 4 })
+    : [];
+
+  const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+  const answer = buildStructuredResponse({
+    query,
+    scope,
+    mode,
+    hits: finalHits,
+    latencyMs,
+    articleMap,
+    tableMap,
+  });
+
+  answer.lifeItems = matchedLifeItems;
+  return answer;
+}
+
 async function handleSearch(
   requestId: string,
   query: string,
   scope: AudienceScope,
+  conversationId?: string,
   role?: UserRole,
   campus?: CampusOption
 ) {
-  const t0 = performance.now();
   try {
-    if (!lexicalEngine) {
-      throw new Error('검색 인덱스가 아직 준비되지 않았습니다.');
+    if (conversationEngine && conversationId) {
+      const answer = await conversationEngine.processTurn(
+        { conversationId, query, scope, role, campus },
+        executeHybridRetrieval
+      );
+      post({ type: 'SEARCH_RESULT', requestId, answer });
+      return;
     }
-
-    const lexicalHits = lexicalEngine.search(query, scope, 20);
-    let mode: SearchMode = 'lexical-only';
-    let finalHits = fuseHybridResults(lexicalHits, [], { topK: 8 });
-    let qVec: Float32Array | null = null;
-
-    if (semanticEngine && embeddingService.isReady() && manifest) {
-      try {
-        const cacheKey = query.trim().toLowerCase();
-        const cached = queryEmbeddingCache.get(cacheKey);
-        if (cached) {
-          qVec = cached;
-        } else {
-          qVec = await embeddingService.embedQuery(query, manifest.embedding.query_prefix);
-          if (queryEmbeddingCache.size > 100) {
-            const firstKey = queryEmbeddingCache.keys().next().value;
-            if (firstKey) queryEmbeddingCache.delete(firstKey);
-          }
-          queryEmbeddingCache.set(cacheKey, qVec);
-        }
-        const semanticHits = semanticEngine.search(qVec, scope, 20);
-        finalHits = fuseHybridResults(lexicalHits, semanticHits, { topK: 8 });
-        mode = 'hybrid';
-      } catch {
-        mode = 'lexical-only';
-        qVec = null;
-      }
-    }
-
-    // Unified Phase 2 search across campus life items (benefits, guides, graduation, scholarships, career, extracurricular, events)
-    const matchedLifeItems = lifeEngine
-      ? lifeEngine.search(query, qVec, { role, campus, topK: 4 })
-      : [];
-
-    const latencyMs = Math.max(1, Math.round(performance.now() - t0));
-    const answer = buildStructuredResponse({
-      query,
-      scope,
-      mode,
-      hits: finalHits,
-      latencyMs,
-      articleMap,
-      tableMap,
-    });
-
-    answer.lifeItems = matchedLifeItems;
-
+    const answer = await executeHybridRetrieval(query, scope, { role, campus });
     post({ type: 'SEARCH_RESULT', requestId, answer });
   } catch (err) {
     post({
@@ -260,7 +281,9 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     void handleInit(msg.baseUrl, msg.autoLoadModel ?? true);
   } else if (msg.type === 'LOAD_MODEL') {
     void loadModel();
+  } else if (msg.type === 'RESET_CONVERSATION') {
+    conversationEngine?.resetConversation(msg.conversationId);
   } else if (msg.type === 'SEARCH') {
-    void handleSearch(msg.requestId, msg.query, msg.scope, msg.role, msg.campus);
+    void handleSearch(msg.requestId, msg.query, msg.scope, msg.conversationId, msg.role, msg.campus);
   }
 };

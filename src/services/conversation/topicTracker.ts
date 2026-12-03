@@ -1,0 +1,163 @@
+import type { ConversationTopic, DialogueState, ExtractedEntities } from '../../types/conversation';
+import type { Article } from '../../types/regulation';
+
+export const TOPIC_LABELS: Record<ConversationTopic, string> = {
+  retake: '동일과목 재수강',
+  semester_retake: '학기재수강',
+  credit_waiver: '학점포기',
+  leave_of_absence: '휴학',
+  return_to_school: '복학',
+  attendance: '출석 및 결석 과락',
+  excused_absence: '유고결석(공결) 출석인정',
+  probation_expulsion: '학사경고 및 제적',
+  graduation: '졸업요건 및 수료',
+  graduation_deferral: '학사학위취득유예(졸업유예)',
+  early_graduation: '조기졸업',
+  course_credits: '학기당 수강·취득학점',
+  transfer: '전부(과) / 전과',
+  multi_major: '다전공(복수·부전공)',
+  scholarship: '장학금',
+  student_benefit: '학생 혜택(소프트웨어·IT4U)',
+  career: '취업 및 진로지원',
+  extracurricular: '비교과 및 DKU 마일리지',
+  certificate: '인터넷 증명발급',
+  general: '일반 학칙',
+};
+
+const TOPIC_PATTERNS: Array<{ topic: ConversationTopic; pattern: RegExp }> = [
+  { topic: 'semester_retake', pattern: /학기\s*재수강|한\s*학기.*통째로.*삭제/ },
+  { topic: 'retake', pattern: /재수강|씨플|과목\s*다시\s*듣|재이수/ },
+  { topic: 'credit_waiver', pattern: /학점\s*포기|성적[을를]?\s*(?:지우|삭제)|과목[을를]?\s*(?:지우|삭제)|학점[을를]?\s*삭제/ },
+  { topic: 'graduation_deferral', pattern: /졸업\s*유예|학사학위취득\s*유예|졸업[을를]?\s*(?:미루|연기)/ },
+  { topic: 'early_graduation', pattern: /조기\s*졸업|조졸|빨리\s*졸업/ },
+  { topic: 'graduation', pattern: /졸업\s*요건|졸업\s*학점|졸업하려면|졸업\s*기준|졸업\s*자가진단|수료\s*학점|석사.*(?:몇\s*학점|이수|취득)|박사.*(?:몇\s*학점|이수|취득)|통합과정.*(?:몇\s*학점|이수|취득)/ },
+  { topic: 'excused_absence', pattern: /유고\s*결석|공결|출석\s*인정|병결/ },
+  { topic: 'attendance', pattern: /결석|출석|수업\s*빠지|과락|f\s*받/i },
+  { topic: 'probation_expulsion', pattern: /학사\s*경고|학고|제적|잘리|짤리|퇴학/ },
+  { topic: 'return_to_school', pattern: /복학/ },
+  { topic: 'leave_of_absence', pattern: /휴학/ },
+  { topic: 'course_credits', pattern: /학기당\s*(?:수강|취득)|한\s*학기.*(?:최대|최저|최소).*학점|수강\s*학점|추가\s*수강|학점\s*이월/ },
+  { topic: 'transfer', pattern: /전부\s*\(과\)|전과|학과[을를]?\s*옮|과[을를]?\s*바꾸/ },
+  { topic: 'multi_major', pattern: /다전공|복수\s*전공|부전공|복전|부전|연계\s*전공/ },
+  { topic: 'scholarship', pattern: /장학금|국가장학|근로장학|성적장학|범정|혜당/ },
+  { topic: 'student_benefit', pattern: /ms\s*365|microsoft\s*365|무료\s*오피스|matlab|매트랩|spss|it4u|무료\s*소프트웨어|학교\s*혜택/i },
+  { topic: 'career', pattern: /취업|대학일자리|진로\s*상담|자소서|추천\s*채용|job\.dankook/i },
+  { topic: 'extracurricular', pattern: /영웅스토리|비교과|마일리지/ },
+  { topic: 'certificate', pattern: /증명서|증명\s*발급|icert|성적증명서|재학증명서|졸업증명서/i },
+];
+
+const ARTICLE_TO_TOPIC: Record<string, ConversationTopic> = {
+  'DKU-2-1-2-ARTICLE-7': 'retake',
+  'DKU-2-1-2-ARTICLE-7-2': 'semester_retake',
+  'DKU-2-1-2-ARTICLE-7-3': 'credit_waiver',
+  'DKU-2-1-1-ARTICLE-33': 'attendance',
+  'DKU-2-1-2-ARTICLE-12-2': 'excused_absence',
+  'DKU-2-1-1-ARTICLE-26': 'probation_expulsion',
+  'DKU-2-1-1-ARTICLE-27': 'probation_expulsion',
+  'DKU-2-1-1-ARTICLE-21': 'leave_of_absence',
+  'DKU-2-1-2-ARTICLE-15': 'leave_of_absence',
+  'DKU-2-1-3-ARTICLE-17': 'leave_of_absence',
+  'DKU-2-1-3-ARTICLE-19': 'probation_expulsion',
+  'DKU-2-1-2-ARTICLE-4': 'course_credits',
+  'DKU-2-1-1-ARTICLE-31': 'course_credits',
+  'DKU-2-1-3-ARTICLE-29': 'course_credits',
+  'DKU-2-1-4-ARTICLE-7': 'course_credits',
+  'DKU-2-1-4-ARTICLE-6': 'graduation',
+  'DKU-2-1-1-ARTICLE-47': 'graduation',
+  'DKU-2-1-2-ARTICLE-53-2': 'graduation_deferral',
+  'DKU-2-1-2-ARTICLE-40': 'early_graduation',
+  'DKU-2-1-1-ARTICLE-19': 'transfer',
+  'DKU-2-1-2-ARTICLE-32': 'multi_major',
+};
+
+export function detectMentionedTopics(query: string): ConversationTopic[] {
+  const found: ConversationTopic[] = [];
+  for (const { topic, pattern } of TOPIC_PATTERNS) {
+    if (pattern.test(query) && !found.includes(topic)) {
+      found.push(topic);
+    }
+  }
+  return found;
+}
+
+export function inferTopicFromArticle(article: Article | null): ConversationTopic | null {
+  if (!article) return null;
+  if (ARTICLE_TO_TOPIC[article.id]) return ARTICLE_TO_TOPIC[article.id];
+  const combined = `${article.chapter} ${article.article_title}`;
+  const detected = detectMentionedTopics(combined);
+  return detected[0] ?? 'general';
+}
+
+export interface TopicResolution {
+  activeTopic: ConversationTopic | null;
+  previousTopic: ConversationTopic | null;
+  topicSwitched: boolean;
+  mentionedTopics: ConversationTopic[];
+}
+
+/**
+ * Resolves the active conversation topic while preventing unwanted context contamination
+ * when the user explicitly switches to a new topic.
+ */
+export function resolveTopic(
+  query: string,
+  state: DialogueState,
+  entities: ExtractedEntities
+): TopicResolution {
+  const mentioned = detectMentionedTopics(query);
+
+  // Special case: "졸업유예 중에도 돼?" while discussing retake or credit_waiver -> keep primary topic!
+  if (
+    mentioned.length === 1 &&
+    mentioned[0] === 'graduation_deferral' &&
+    /중에도|자도|인데도|상태에서도/.test(query) &&
+    state.activeTopic &&
+    ['retake', 'credit_waiver'].includes(state.activeTopic)
+  ) {
+    return {
+      activeTopic: state.activeTopic,
+      previousTopic: state.previousTopic,
+      topicSwitched: false,
+      mentionedTopics: mentioned,
+    };
+  }
+
+  // Multiple topics mentioned (e.g., comparison: "재수강이랑 학점포기 차이")
+  if (mentioned.length >= 2) {
+    return {
+      activeTopic: mentioned[0],
+      previousTopic: state.activeTopic,
+      topicSwitched: state.activeTopic !== null && !mentioned.includes(state.activeTopic),
+      mentionedTopics: mentioned,
+    };
+  }
+
+  // Single explicit new topic mentioned
+  if (mentioned.length === 1) {
+    const next = mentioned[0];
+    const switched = state.activeTopic !== null && state.activeTopic !== next;
+    return {
+      activeTopic: next,
+      previousTopic: switched ? state.activeTopic : state.previousTopic,
+      topicSwitched: switched,
+      mentionedTopics: mentioned,
+    };
+  }
+
+  // No explicit topic in utterance: carry over activeTopic if we have an active conversation
+  if (state.activeTopic && (state.turnCount > 0 || entities.degreeType || entities.studentType)) {
+    return {
+      activeTopic: state.activeTopic,
+      previousTopic: state.previousTopic,
+      topicSwitched: false,
+      mentionedTopics: [],
+    };
+  }
+
+  return {
+    activeTopic: null,
+    previousTopic: state.previousTopic,
+    topicSwitched: false,
+    mentionedTopics: [],
+  };
+}

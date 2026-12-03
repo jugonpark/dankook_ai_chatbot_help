@@ -93,7 +93,7 @@ export function useRuleSearch() {
     (
       query: string,
       scope: AudienceScope,
-      options?: { role?: UserRole; campus?: CampusOption }
+      options?: { conversationId?: string; role?: UserRole; campus?: CampusOption }
     ): Promise<StructuredAnswer> => {
       return new Promise((resolve, reject) => {
         const worker = workerRef.current;
@@ -106,6 +106,7 @@ export function useRuleSearch() {
         const req: WorkerRequest = {
           type: 'SEARCH',
           requestId,
+          conversationId: options?.conversationId,
           query,
           scope,
           role: options?.role,
@@ -116,6 +117,13 @@ export function useRuleSearch() {
     },
     []
   );
+
+  const resetConversation = useCallback((conversationId: string) => {
+    workerRef.current?.postMessage({
+      type: 'RESET_CONVERSATION',
+      conversationId,
+    } satisfies WorkerRequest);
+  }, []);
 
   const retryLoadModel = useCallback(() => {
     workerRef.current?.postMessage({ type: 'LOAD_MODEL' } satisfies WorkerRequest);
@@ -145,6 +153,7 @@ export function useRuleSearch() {
     modelProgress,
     recentArticleIds,
     search,
+    resetConversation,
     retryLoadModel,
     recordRecentArticle,
   };

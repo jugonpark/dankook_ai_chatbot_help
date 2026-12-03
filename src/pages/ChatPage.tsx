@@ -256,7 +256,7 @@ export function ChatPage({
             }}
             onOpenSettings={onOpenSettings}
             variant="bottom"
-            placeholder="추가로 궁금한 내용을 질문해 주세요 (각 질문은 독립적으로 검색됩니다)"
+            placeholder="후속 질문이나 새로운 주제를 입력해 주세요 (이전 대화 맥락을 반영해 검색합니다)"
           />
         </div>
       </div>
