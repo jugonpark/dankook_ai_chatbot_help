@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-03T12:59:35.985Z",
+  "generatedAt": "2026-12-03T13:38:36.757Z",
   "dataset": "data/evaluation/generalization_100_queries.json (dev/regression 100 queries)",
   "embeddingModel": "Xenova/multilingual-e5-small (q8, local ONNX)",
-  "avgQueryEmbedLatencyMs": 26.25,
-  "p95QueryEmbedLatencyMs": 54.83,
+  "avgQueryEmbedLatencyMs": 12.14,
+  "p95QueryEmbedLatencyMs": 29.46,
   "ablation": {
     "A_lexical": {
       "overallTop1Rate": 78,
@@ -20,8 +20,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 74.29,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 2.81,
-      "p95LatencyMs": 6.03
+      "avgLatencyMs": 3.48,
+      "p95LatencyMs": 7.73
     },
     "B_semantic": {
       "overallTop1Rate": 83,
@@ -38,8 +38,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 81.25,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 5.17,
-      "p95LatencyMs": 37.2
+      "avgLatencyMs": 3.72,
+      "p95LatencyMs": 19.6
     },
     "C_hybrid": {
       "overallTop1Rate": 87,
@@ -56,8 +56,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 79.41,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 2.91,
-      "p95LatencyMs": 6.5
+      "avgLatencyMs": 1.17,
+      "p95LatencyMs": 2.4
     },
     "D_hybrid_multiquery": {
       "overallTop1Rate": 92,
@@ -74,8 +74,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 81.08,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 18.68,
-      "p95LatencyMs": 49.18
+      "avgLatencyMs": 9.9,
+      "p95LatencyMs": 25.96
     },
     "E_hybrid_rerank": {
       "overallTop1Rate": 90,
@@ -92,8 +92,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 81.08,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 4.85,
-      "p95LatencyMs": 9.92
+      "avgLatencyMs": 1.78,
+      "p95LatencyMs": 3.36
     },
     "F_hybrid_mq_rerank": {
       "overallTop1Rate": 95,
@@ -110,8 +110,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 82.5,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 5.34,
-      "p95LatencyMs": 9.44
+      "avgLatencyMs": 2.55,
+      "p95LatencyMs": 6.19
     },
     "G_hybrid_mq_rerank_kg": {
       "overallTop1Rate": 95,
@@ -128,8 +128,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 88.71,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 4.61,
-      "p95LatencyMs": 8.93
+      "avgLatencyMs": 2.07,
+      "p95LatencyMs": 4.18
     }
   }
 }

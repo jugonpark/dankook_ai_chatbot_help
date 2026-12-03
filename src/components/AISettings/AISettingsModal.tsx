@@ -248,6 +248,12 @@ export function AISettingsModal({
               <div className="mt-2.5 space-y-2 rounded-xl bg-[#f5f7fa] p-3 text-[12px] text-[#475569]">
                 <p>WebGPU 상태: {capability?.reason ?? '확인 중…'}</p>
                 <p>활성 모델 ID: {progress.activeModelId ?? '없음 (Fast Mode)'}</p>
+                {capability?.storageAvailableMB != null && (
+                  <p>
+                    브라우저 가용 저장공간(추정): 약 {capability.storageAvailableMB.toLocaleString()}
+                    MB / 전체 {capability.storageQuotaMB?.toLocaleString() ?? '?'}MB
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2 pt-1">
                   {progress.activeModelId && (
                     <button

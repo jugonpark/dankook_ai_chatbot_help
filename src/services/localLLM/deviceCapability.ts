@@ -24,6 +24,21 @@ export async function detectWebGPUCapability(): Promise<WebGPUCapabilityReport> 
       ? Number((navigator as { deviceMemory?: number }).deviceMemory ?? 0) || null
       : null;
 
+  let storageQuotaMB: number | null = null;
+  let storageAvailableMB: number | null = null;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.estimate) {
+      const est = await navigator.storage.estimate();
+      if (typeof est.quota === 'number') {
+        storageQuotaMB = Math.round(est.quota / (1024 * 1024));
+        const used = typeof est.usage === 'number' ? est.usage : 0;
+        storageAvailableMB = Math.max(0, Math.round((est.quota - used) / (1024 * 1024)));
+      }
+    }
+  } catch {
+    // Storage estimation unavailable in private/restricted browser context
+  }
+
   const gpu =
     typeof navigator !== 'undefined'
       ? ((navigator as unknown as { gpu?: MinimalNavigatorGPU }).gpu ?? null)
@@ -37,6 +52,8 @@ export async function detectWebGPUCapability(): Promise<WebGPUCapabilityReport> 
       shaderF16: false,
       maxBufferSizeMB: null,
       deviceMemoryGB,
+      storageQuotaMB,
+      storageAvailableMB,
       isMobile,
       supported: false,
       reason:
@@ -97,6 +114,8 @@ export async function detectWebGPUCapability(): Promise<WebGPUCapabilityReport> 
       shaderF16,
       maxBufferSizeMB,
       deviceMemoryGB,
+      storageQuotaMB,
+      storageAvailableMB,
       isMobile,
       supported: true,
       reason: shaderF16
@@ -111,6 +130,8 @@ export async function detectWebGPUCapability(): Promise<WebGPUCapabilityReport> 
       shaderF16: false,
       maxBufferSizeMB: null,
       deviceMemoryGB,
+      storageQuotaMB,
+      storageAvailableMB,
       isMobile,
       supported: false,
       reason: `WebGPU 확인 중 오류: ${err instanceof Error ? err.message : String(err)}`,

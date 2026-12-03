@@ -163,3 +163,18 @@
   - 필수 15개 + 독립 시나리오 전 항목 통과: Task Completion **100%**, Goal Accuracy **100%**, Tool Selection **100%**, Calculation Accuracy **100%**, Invalid Tool Execution **0%**, Unnecessary Tool Call **0%**, 평균 **5.79ms** (P95 **18ms**).
   - 전체 회귀 테스트: Pytest **3/3 PASSED**, Vitest **9개 파일 / 32/32 PASSED** (Phase 5.8 동결 성능 변동 없음), `tsc -b && vite build` **PASS**, 외부 LLM API 엔드포인트 **0건**.
 - **문서화**: `docs/AGENT_ARCHITECTURE.md`, `docs/TOOL_REGISTRY_SCHEMA.md`, `docs/AGENT_TEST_REPORT.md`, `docs/DEPLOYMENT_READINESS_REPORT.md`.
+
+---
+
+### Phase 7: Production Optimization & Final UX Stabilization (출시 후보 완료)
+- **복구 커밋 확보**: `edd47c2` (`Checkpoint: Phase 6 On-device AI Agent complete before Phase 7 optimization`).
+- **초기 접속 및 번들 최적화**:
+  - `src/App.tsx`: 보조 페이지 8종 및 모달 4종에 `React.lazy` + `Suspense` 적용 → 초기 메인 JS **`496.23 kB → 411.84 kB` (-17.0%)**, gzip **`145.30 kB → 125.72 kB` (-13.5%)**, 13개 지연 청크 분리.
+  - `src/workers/search.worker.ts`: `knowledge_graph.json`(701.95 KB)을 `INIT_DONE` 이후 비동기 백그라운드 로딩으로 전환(초기 차단 데이터 -36%).
+  - `useLocalLLM.ts`: `llm.worker.ts`(6.1 MB) 초기 미로드 유지, `deviceCapability.ts` + `AISettingsModal.tsx`에 `navigator.storage.estimate()` 가용 저장공간 표시 추가.
+  - `src/config/featureFlags.ts`: 고급 기능 안전 비활성화용 기능 플래그 구성.
+- **모바일·보안·배포 준비**:
+  - `index.html` `viewport-fit=cover` 추가, `BrowserEvalLabModal.tsx` 로컬 내보내기 개인정보 안내 추가, `.github/workflows/deploy-pages.yml` (`npm ci` + `npm run build` + API 0건 검사 + Pages 배포) 추가.
+  - `dist/` 감사: 외부 LLM API **0건**, 원본 PDF/HWP **0건**, 개인 로컬 경로 **0건**.
+- **전체 회귀 테스트 & 빌드**: Pytest **3/3 PASSED**, Vitest **9개 파일 / 32/32 PASSED**, `tsc -b && vite build` **PASS**.
+- **문서화**: `RELEASE_CHECKLIST.md`, `PERFORMANCE_OPTIMIZATION_REPORT.md`, `MOBILE_COMPATIBILITY_REPORT.md`, `PRIVACY_AND_NETWORK_REPORT.md`, `FINAL_LOCAL_LLM_BENCHMARK.md`, `DATA_MAINTENANCE_GUIDE.md`, `DEPLOYMENT_GUIDE.md` 작성 완료 (실기기 모바일·Lighthouse·실GPU WebGPU 비교·외부 공개 URL 접속은 미검증 수동 확인 항목으로 명확히 구분).

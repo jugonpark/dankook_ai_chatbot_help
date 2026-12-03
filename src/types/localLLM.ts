@@ -45,6 +45,8 @@ export interface WebGPUCapabilityReport {
   shaderF16: boolean;
   maxBufferSizeMB: number | null;
   deviceMemoryGB: number | null;
+  storageQuotaMB?: number | null;
+  storageAvailableMB?: number | null;
   isMobile: boolean;
   supported: boolean;
   reason: string;

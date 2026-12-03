@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T12:59:23.088Z",
+  "generatedAt": "2026-12-03T13:38:29.039Z",
   "mode": "fast_mode_lexical_plus_dst",
   "note": "Automated Node/Vitest benchmark measures Phase 4 Fast Mode (LexicalSearchEngine + LifeSearchEngine + ConversationEngine + QueryDecomposer). Live browser WebGPU Qwen3.5-0.8B / 2B inference requires a WebGPU-enabled browser and is evaluated separately via the in-browser Evaluation Lab.",
   "datasetSize": 100,
@@ -12,7 +12,7 @@
     "lifeTop3Rate": 82.35,
     "multiQuestionAllExpectedRate": 90,
     "outOfScopeRefusalRate": 100,
-    "avgLatencyMs": 3.85
+    "avgLatencyMs": 1.38
   },
   "categoryStats": {
     "regulation_undergrad": {
@@ -20,63 +20,63 @@
       "top1": 13,
       "top3": 18,
       "allExpectedFound": 18,
-      "avgLatencyMs": 4.5
+      "avgLatencyMs": 2.1
     },
     "graduation": {
       "total": 10,
       "top1": 8,
       "top3": 9,
       "allExpectedFound": 8,
-      "avgLatencyMs": 3.3
+      "avgLatencyMs": 1.3
     },
     "leave_admin": {
       "total": 10,
       "top1": 6,
       "top3": 8,
       "allExpectedFound": 7,
-      "avgLatencyMs": 2.5
+      "avgLatencyMs": 1.3
     },
     "benefits_campus": {
       "total": 10,
       "top1": 8,
       "top3": 9,
       "allExpectedFound": 9,
-      "avgLatencyMs": 4.8
+      "avgLatencyMs": 1.9
     },
     "graduate": {
       "total": 10,
       "top1": 6,
       "top3": 6,
       "allExpectedFound": 6,
-      "avgLatencyMs": 2.5
+      "avgLatencyMs": 1
     },
     "slang_typo_noisy": {
       "total": 10,
       "top1": 9,
       "top3": 9,
       "allExpectedFound": 9,
-      "avgLatencyMs": 2.2
+      "avgLatencyMs": 1.1
     },
     "multi_question": {
       "total": 10,
       "top1": 9,
       "top3": 9,
       "allExpectedFound": 9,
-      "avgLatencyMs": 8.5
+      "avgLatencyMs": 1
     },
     "false_premise": {
       "total": 10,
       "top1": 9,
       "top3": 10,
       "allExpectedFound": 10,
-      "avgLatencyMs": 3.4
+      "avgLatencyMs": 1
     },
     "out_of_scope": {
       "total": 10,
       "top1": 10,
       "top3": 10,
       "allExpectedFound": 10,
-      "avgLatencyMs": 2.3
+      "avgLatencyMs": 1
     }
   },
   "failures": [
@@ -100,7 +100,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G017",
@@ -120,7 +120,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G021",
@@ -140,7 +140,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G036",
@@ -200,7 +200,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 3
+      "latencyMs": 2
     },
     {
       "id": "G053",
@@ -220,7 +220,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 6
+      "latencyMs": 1
     },
     {
       "id": "G057",
@@ -240,7 +240,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G058",
@@ -262,7 +262,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G059",
@@ -304,7 +304,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G077",
@@ -330,7 +330,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 3
+      "latencyMs": 1
     }
   ],
   "results": [
@@ -354,7 +354,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 23
+      "latencyMs": 11
     },
     {
       "id": "G002",
@@ -376,7 +376,7 @@
       "top1Pass": false,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 8
+      "latencyMs": 5
     },
     {
       "id": "G003",
@@ -396,7 +396,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 2
     },
     {
       "id": "G004",
@@ -416,7 +416,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 2
     },
     {
       "id": "G005",
@@ -436,7 +436,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 2
     },
     {
       "id": "G006",
@@ -456,7 +456,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G007",
@@ -476,7 +476,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G008",
@@ -498,7 +498,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G009",
@@ -518,7 +518,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 2
     },
     {
       "id": "G010",
@@ -541,7 +541,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G011",
@@ -563,7 +563,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G012",
@@ -607,7 +607,7 @@
       "top1Pass": false,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G014",
@@ -629,7 +629,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G015",
@@ -651,7 +651,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G016",
@@ -676,7 +676,7 @@
       "top1Pass": false,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G017",
@@ -696,7 +696,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G018",
@@ -718,7 +718,7 @@
       "top1Pass": false,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 10
+      "latencyMs": 1
     },
     {
       "id": "G019",
@@ -738,7 +738,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G020",
@@ -760,7 +760,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 5
     },
     {
       "id": "G021",
@@ -780,7 +780,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G022",
@@ -849,7 +849,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G025",
@@ -869,7 +869,7 @@
       "top1Pass": false,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 5
+      "latencyMs": 1
     },
     {
       "id": "G026",
@@ -893,7 +893,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G027",
@@ -915,7 +915,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G028",
@@ -938,7 +938,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 6
+      "latencyMs": 1
     },
     {
       "id": "G029",
@@ -958,7 +958,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G030",
@@ -983,7 +983,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": false,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G031",
@@ -1005,7 +1005,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G032",
@@ -1025,7 +1025,7 @@
       "top1Pass": false,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G033",
@@ -1069,7 +1069,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G035",
@@ -1092,7 +1092,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G036",
@@ -1157,7 +1157,7 @@
       "top1Pass": false,
       "top3Pass": true,
       "allExpectedPass": false,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G039",
@@ -1179,7 +1179,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G040",
@@ -1203,7 +1203,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G041",
@@ -1225,7 +1225,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G042",
@@ -1247,7 +1247,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G043",
@@ -1269,7 +1269,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G044",
@@ -1292,7 +1292,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 5
+      "latencyMs": 1
     },
     {
       "id": "G045",
@@ -1312,7 +1312,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 3
+      "latencyMs": 2
     },
     {
       "id": "G046",
@@ -1338,7 +1338,7 @@
       "top1Pass": false,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 18
+      "latencyMs": 8
     },
     {
       "id": "G047",
@@ -1360,7 +1360,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 5
+      "latencyMs": 1
     },
     {
       "id": "G048",
@@ -1382,7 +1382,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G049",
@@ -1406,7 +1406,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 2
     },
     {
       "id": "G050",
@@ -1429,7 +1429,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G051",
@@ -1449,7 +1449,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G052",
@@ -1469,7 +1469,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G053",
@@ -1489,7 +1489,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 6
+      "latencyMs": 1
     },
     {
       "id": "G054",
@@ -1511,7 +1511,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G055",
@@ -1533,7 +1533,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G056",
@@ -1553,7 +1553,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G057",
@@ -1573,7 +1573,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G058",
@@ -1595,7 +1595,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G059",
@@ -1637,7 +1637,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G061",
@@ -1657,7 +1657,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G062",
@@ -1677,7 +1677,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G063",
@@ -1697,7 +1697,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G064",
@@ -1717,7 +1717,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G065",
@@ -1741,7 +1741,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G066",
@@ -1765,7 +1765,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G067",
@@ -1787,7 +1787,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G068",
@@ -1810,7 +1810,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 2
     },
     {
       "id": "G069",
@@ -1832,7 +1832,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G070",
@@ -1852,7 +1852,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G071",
@@ -1878,7 +1878,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 6
+      "latencyMs": 1
     },
     {
       "id": "G072",
@@ -1904,7 +1904,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G073",
@@ -1930,7 +1930,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 13
+      "latencyMs": 1
     },
     {
       "id": "G074",
@@ -1955,7 +1955,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 18
+      "latencyMs": 1
     },
     {
       "id": "G075",
@@ -1981,7 +1981,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G076",
@@ -2006,7 +2006,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 6
+      "latencyMs": 1
     },
     {
       "id": "G077",
@@ -2032,7 +2032,7 @@
       "top1Pass": false,
       "top3Pass": false,
       "allExpectedPass": false,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G078",
@@ -2056,7 +2056,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 6
+      "latencyMs": 1
     },
     {
       "id": "G079",
@@ -2082,7 +2082,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 10
+      "latencyMs": 1
     },
     {
       "id": "G080",
@@ -2107,7 +2107,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 15
+      "latencyMs": 1
     },
     {
       "id": "G081",
@@ -2129,7 +2129,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G082",
@@ -2151,7 +2151,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 6
+      "latencyMs": 1
     },
     {
       "id": "G083",
@@ -2176,7 +2176,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G084",
@@ -2200,7 +2200,7 @@
       "top1Pass": false,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G085",
@@ -2224,7 +2224,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G086",
@@ -2246,7 +2246,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 4
+      "latencyMs": 1
     },
     {
       "id": "G087",
@@ -2268,7 +2268,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 2
+      "latencyMs": 1
     },
     {
       "id": "G088",
@@ -2292,7 +2292,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G089",
@@ -2312,7 +2312,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 3
+      "latencyMs": 1
     },
     {
       "id": "G090",
@@ -2332,7 +2332,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 5
+      "latencyMs": 1
     },
     {
       "id": "G091",
@@ -2386,7 +2386,7 @@
       "top1Pass": true,
       "top3Pass": true,
       "allExpectedPass": true,
-      "latencyMs": 14
+      "latencyMs": 1
     },
     {
       "id": "G094",

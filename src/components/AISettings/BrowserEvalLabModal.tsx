@@ -307,10 +307,11 @@ export function BrowserEvalLabModal({
               type="button"
               disabled={rows.length === 0}
               onClick={handleExportJson}
+              title="내보낸 JSON은 기기에만 저장되며 외부로 전송되지 않습니다. 공유 전 개인정보 포함 여부를 확인하세요."
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#cbd5e1] bg-white px-3 py-1.5 text-[12px] font-semibold text-[#172033] hover:bg-[#f1f5f9] disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              JSON 내보내기
+              JSON 내보내기 (로컬 저장)
             </button>
           </div>
         </div>

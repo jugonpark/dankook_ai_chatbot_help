@@ -129,7 +129,7 @@ async function handleInit(baseUrl: string, autoLoadModel = true) {
     const cleanBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
     const kbBase = `${cleanBase}knowledge/`;
 
-    const [manifestData, regulations, articles, tables, lifeItems, recentAddenda, kgData] =
+    const [manifestData, regulations, articles, tables, lifeItems, recentAddenda] =
       await Promise.all([
         fetchJson<Manifest>(`${kbBase}manifest.json`),
         fetchJson<Regulation[]>(`${kbBase}regulations.json`),
@@ -137,14 +137,12 @@ async function handleInit(baseUrl: string, autoLoadModel = true) {
         fetchJson<TableRecord[]>(`${kbBase}tables.json`),
         fetchJsonOptional<LifeItem[]>(`${kbBase}life_items.json`, []),
         fetchJsonOptional<AddendumRecord[]>(`${kbBase}addenda_recent.json`, []),
-        fetchJsonOptional<RegulationKnowledgeGraphData | null>(`${kbBase}knowledge_graph.json`, null),
       ]);
 
     manifest = manifestData;
     articleMap = new Map(articles.map((a) => [a.id, a]));
     tableMap = new Map(tables.map((t) => [t.id, t]));
     lexicalEngine = new LexicalSearchEngine(articles);
-    knowledgeGraph = kgData ? new RegulationKnowledgeGraph(kgData) : null;
     conversationEngine = new ConversationEngine(articleMap);
 
     // Load precomputed regulation vectors
@@ -192,6 +190,14 @@ async function handleInit(baseUrl: string, autoLoadModel = true) {
       lifeItems,
       recentAddenda,
       vectorReady,
+    });
+
+    // Load Knowledge Graph (702KB) non-blocking after INIT_DONE so first query is immediately ready
+    void fetchJsonOptional<RegulationKnowledgeGraphData | null>(
+      `${kbBase}knowledge_graph.json`,
+      null
+    ).then((kgData) => {
+      if (kgData) knowledgeGraph = new RegulationKnowledgeGraph(kgData);
     });
 
     if (autoLoadModel && vectorReady) {

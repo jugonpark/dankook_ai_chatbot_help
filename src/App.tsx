@@ -1,25 +1,52 @@
-import { useMemo, useRef, useState } from 'react';
-import { AISettingsModal } from './components/AISettings/AISettingsModal';
-import { BrowserEvalLabModal } from './components/AISettings/BrowserEvalLabModal';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { Header } from './components/Layout/Header';
 import { Sidebar, type ActiveTab } from './components/Layout/Sidebar';
-import { SettingsModal } from './components/Profile/SettingsModal';
-import { ArticleModal } from './components/Regulation/ArticleModal';
+import { FEATURE_FLAGS } from './config/featureFlags';
 import { useChatSessions } from './hooks/useChatSessions';
 import { useLocalLLM } from './hooks/useLocalLLM';
 import { useRuleSearch } from './hooks/useRuleSearch';
 import { useUserProfile } from './hooks/useUserProfile';
-import { AboutPage } from './pages/AboutPage';
-import { CalendarPage } from './pages/CalendarPage';
 import { ChatPage } from './pages/ChatPage';
-import { ExplorePage } from './pages/ExplorePage';
-import { FavoritesPage } from './pages/FavoritesPage';
-import { GpaSimulatorPage } from './pages/GpaSimulatorPage';
-import { GraduationPage } from './pages/GraduationPage';
-import { LifeCatalogPage } from './pages/LifeCatalogPage';
-import { RevisionsPage } from './pages/RevisionsPage';
 import type { UserProfile } from './types/life';
 import type { Article, AudienceScope, ChatMessage } from './types/regulation';
+
+// Code-split secondary pages & modals so initial load only downloads Chatbot-First core
+const AISettingsModal = lazy(() =>
+  import('./components/AISettings/AISettingsModal').then((m) => ({ default: m.AISettingsModal }))
+);
+const BrowserEvalLabModal = lazy(() =>
+  import('./components/AISettings/BrowserEvalLabModal').then((m) => ({
+    default: m.BrowserEvalLabModal,
+  }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/Profile/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const ArticleModal = lazy(() =>
+  import('./components/Regulation/ArticleModal').then((m) => ({ default: m.ArticleModal }))
+);
+const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
+const CalendarPage = lazy(() =>
+  import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage }))
+);
+const ExplorePage = lazy(() =>
+  import('./pages/ExplorePage').then((m) => ({ default: m.ExplorePage }))
+);
+const FavoritesPage = lazy(() =>
+  import('./pages/FavoritesPage').then((m) => ({ default: m.FavoritesPage }))
+);
+const GpaSimulatorPage = lazy(() =>
+  import('./pages/GpaSimulatorPage').then((m) => ({ default: m.GpaSimulatorPage }))
+);
+const GraduationPage = lazy(() =>
+  import('./pages/GraduationPage').then((m) => ({ default: m.GraduationPage }))
+);
+const LifeCatalogPage = lazy(() =>
+  import('./pages/LifeCatalogPage').then((m) => ({ default: m.LifeCatalogPage }))
+);
+const RevisionsPage = lazy(() =>
+  import('./pages/RevisionsPage').then((m) => ({ default: m.RevisionsPage }))
+);
 
 export default function App() {
   const {
@@ -224,7 +251,14 @@ export default function App() {
           </main>
         ) : (
           <main className="flex-1 overflow-y-auto">
-            {activeTab === 'benefits' && (
+            <Suspense
+              fallback={
+                <div className="flex h-40 items-center justify-center text-[14px] text-[#64748b]">
+                  화면을 불러오는 중입니다…
+                </div>
+              }
+            >
+              {activeTab === 'benefits' && (
               <LifeCatalogPage
                 title="학교 혜택 (무료 소프트웨어 · IT 서비스)"
                 description="단국대학교 재학생·대학원생·졸업생이 이용할 수 있는 공식 소프트웨어 및 IT4U 혜택을 이용 자격과 졸업 후 유지 여부로 구분해 안내합니다."
@@ -341,68 +375,81 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'about' && <AboutPage manifest={manifest} regulations={regulations} />}
+              {activeTab === 'about' && <AboutPage manifest={manifest} regulations={regulations} />}
+            </Suspense>
           </main>
         )}
       </div>
 
-      <SettingsModal
-        open={settingsOpen}
-        profile={profile}
-        scope={scope}
-        sessionCount={sessions.length}
-        onClose={() => setSettingsOpen(false)}
-        onUpdateProfile={handleUpdateProfile}
-        onChangeScope={setScope}
-        onClearAllSessions={clearAllSessions}
-      />
+      <Suspense fallback={null}>
+        {settingsOpen && (
+          <SettingsModal
+            open={settingsOpen}
+            profile={profile}
+            scope={scope}
+            sessionCount={sessions.length}
+            onClose={() => setSettingsOpen(false)}
+            onUpdateProfile={handleUpdateProfile}
+            onChangeScope={setScope}
+            onClearAllSessions={clearAllSessions}
+          />
+        )}
 
-      <AISettingsModal
-        open={aiSettingsOpen}
-        aiMode={aiMode}
-        capability={webgpuCapability}
-        progress={llmProgress}
-        onClose={() => setAiSettingsOpen(false)}
-        onConfirmEnableMode={(mode) => {
-          requestTokenRef.current++;
-          enableModeWithConsent(mode);
-        }}
-        onUnloadModel={unloadModel}
-        onClearCache={clearModelCache}
-        onCancelGeneration={cancelGeneration}
-        onOpenEvalLab={() => setEvalLabOpen(true)}
-      />
+        {FEATURE_FLAGS.ENABLE_LOCAL_LLM && aiSettingsOpen && (
+          <AISettingsModal
+            open={aiSettingsOpen}
+            aiMode={aiMode}
+            capability={webgpuCapability}
+            progress={llmProgress}
+            onClose={() => setAiSettingsOpen(false)}
+            onConfirmEnableMode={(mode) => {
+              requestTokenRef.current++;
+              enableModeWithConsent(mode);
+            }}
+            onUnloadModel={unloadModel}
+            onClearCache={clearModelCache}
+            onCancelGeneration={cancelGeneration}
+            onOpenEvalLab={
+              FEATURE_FLAGS.ENABLE_BROWSER_EVAL_LAB ? () => setEvalLabOpen(true) : undefined
+            }
+          />
+        )}
 
-      <BrowserEvalLabModal
-        open={evalLabOpen}
-        onClose={() => setEvalLabOpen(false)}
-        aiMode={aiMode}
-        llmProgress={llmProgress}
-        onRunSingleQuery={async (query, evalScope) => {
-          const t0 = performance.now();
-          const phase4Answer = await search(query, evalScope, {
-            conversationId: `eval-lab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            role: profile.role,
-            campus: profile.campus,
-          });
-          const searchMs = Math.max(1, Math.round(performance.now() - t0));
-          const t1 = performance.now();
-          const finalAnswer = await enhanceAnswer(query, phase4Answer, allArticleIds, []);
-          const llmMs =
-            aiMode !== 'fast' && llmProgress.status === 'ready'
-              ? Math.max(1, Math.round(performance.now() - t1))
-              : 0;
-          return { answer: finalAnswer, searchMs, llmMs };
-        }}
-      />
+        {FEATURE_FLAGS.ENABLE_BROWSER_EVAL_LAB && evalLabOpen && (
+          <BrowserEvalLabModal
+            open={evalLabOpen}
+            onClose={() => setEvalLabOpen(false)}
+            aiMode={aiMode}
+            llmProgress={llmProgress}
+            onRunSingleQuery={async (query, evalScope) => {
+              const t0 = performance.now();
+              const phase4Answer = await search(query, evalScope, {
+                conversationId: `eval-lab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                role: profile.role,
+                campus: profile.campus,
+              });
+              const searchMs = Math.max(1, Math.round(performance.now() - t0));
+              const t1 = performance.now();
+              const finalAnswer = await enhanceAnswer(query, phase4Answer, allArticleIds, []);
+              const llmMs =
+                aiMode !== 'fast' && llmProgress.status === 'ready'
+                  ? Math.max(1, Math.round(performance.now() - t1))
+                  : 0;
+              return { answer: finalAnswer, searchMs, llmMs };
+            }}
+          />
+        )}
 
-      <ArticleModal
-        article={modalArticle}
-        tables={tables}
-        articleMap={articleMap}
-        onClose={() => setModalArticle(null)}
-        onSelectArticle={handleOpenArticle}
-      />
+        {modalArticle && (
+          <ArticleModal
+            article={modalArticle}
+            tables={tables}
+            articleMap={articleMap}
+            onClose={() => setModalArticle(null)}
+            onSelectArticle={handleOpenArticle}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
