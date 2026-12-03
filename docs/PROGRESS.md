@@ -80,3 +80,20 @@
   - Policy/Intent **100%**, Topic Tracking **98.33%**, Contextual Retrieval Top-1 **92.42%** / Top-3 **100%**, Context Contamination **0%**, Out-of-Scope Refusal **100%**, 평균 응답 **1.14ms**.
 - **전체 테스트 & 빌드**: Pytest **3/3 PASSED**, Vitest **17/17 PASSED**, `tsc -b && vite build` **PASSED**.
 - **문서화**: `CONVERSATION_ARCHITECTURE.md`, `DIALOGUE_STATE_SCHEMA.md`, `CONVERSATION_TEST_REPORT.md`, `LOCAL_LLM_FEASIBILITY.md` 작성 완료. (선택적 P2 로컬 생성형 LLM은 타당성 검토 후 기본 비활성화·미구현 상태로 명확히 문서화함.)
+
+---
+
+### Phase 5: On-device Local LLM (`@mlc-ai/web-llm`) & Grounded Conversational AI (완료)
+- **복구 커밋 확보**: `3469d53` (`Checkpoint: Phase 4 Contextual Conversation Engine complete before Phase 5`).
+- **공식 WebLLM 모델 검증 (`@mlc-ai/web-llm` `prebuiltAppConfig.model_list`, 총 173개)**:
+  - `Qwen3.5-0.8B-q4f16_1-MLC` (VRAM 1,629.49 MB, `low_resource_required: true`, Apache-2.0) — 기본 `자연스러운 AI 대화` 모드
+  - `Qwen3.5-0.8B-q4f32_1-MLC` (VRAM 1,894.19 MB) — `shader-f16` 미지원 WebGPU 대체
+  - `Qwen3.5-2B-q4f16_1-MLC` (VRAM 2,245.44 MB, `low_resource_required: false`, Apache-2.0) — 실험용 `고급 AI 대화` 모드
+- **핵심 구현**:
+  - 이중 Worker 분리: `src/workers/search.worker.ts` (검색·대화 엔진) / `src/workers/llm.worker.ts` (`CreateMLCEngine`, Non-thinking, 취소·언로드·캐시 삭제·GPU Device Lost/OOM 격리).
+  - 2계층 안전 응답 & 10항목 검증: `modelRegistry.ts`, `deviceCapability.ts`, `outputSchemas.ts`(Zod), `promptTemplates.ts`, `contextBuilder.ts`, `evidenceValidator.ts`, `hybridRouter.ts`, `groundedGenerator.ts`, `useLocalLLM.ts`, `AISettingsModal.tsx`.
+  - 사용자 동의 기반 다운로드 UI, Stale Request Token Guard(새 대화·모드 전환 시 이전 응답 혼입 차단), 검증 실패·오류 시 Phase 4 즉시 폴백.
+- **검증 결과**:
+  - Pytest **3/3 PASSED**, Vitest **23/23 PASSED** (Phase 1·2·4·5 전체 통과), `tsc -b && vite build` **PASSED**.
+- **투명한 한계 기록**:
+  - 현재 환경의 Chrome 원격 디버깅 미활성화로 실제 GPU에서의 WebGPU 다운로드 시간·TTFT·Tokens/sec 실측 벤치마크는 아직 수행되지 않았습니다(Mock LLM + 실제 `prebuiltAppConfig` 검증 완료). 브라우저(http://localhost:5173/)에서 WebGPU 지원 Chrome으로 바로 실행·측정 가능합니다.

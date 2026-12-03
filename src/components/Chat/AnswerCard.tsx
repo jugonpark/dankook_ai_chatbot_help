@@ -350,6 +350,17 @@ export function AnswerCard({
           )}
         </div>
 
+        {answer.localLLMMeta?.usedLocalLLM && answer.localLLMMeta.naturalExplanation && (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
+            <span className="mb-1 inline-block rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+              로컬 AI 자연어 설명 · 근거 검증 완료
+            </span>
+            <p className="text-[16px] leading-[1.7] text-[#172033]">
+              {answer.localLLMMeta.naturalExplanation}
+            </p>
+          </div>
+        )}
+
         <p className="text-[16px] leading-[1.7] font-medium text-[#172033]">
           {answer.coreAnswer}
           <sup className="ml-1 font-bold text-[#2563eb]">[1]</sup>

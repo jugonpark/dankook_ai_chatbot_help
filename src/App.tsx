@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { AISettingsModal } from './components/AISettings/AISettingsModal';
 import { Header } from './components/Layout/Header';
 import { Sidebar, type ActiveTab } from './components/Layout/Sidebar';
 import { SettingsModal } from './components/Profile/SettingsModal';
 import { ArticleModal } from './components/Regulation/ArticleModal';
 import { useChatSessions } from './hooks/useChatSessions';
+import { useLocalLLM } from './hooks/useLocalLLM';
 import { useRuleSearch } from './hooks/useRuleSearch';
 import { useUserProfile } from './hooks/useUserProfile';
 import { AboutPage } from './pages/AboutPage';
@@ -51,6 +53,21 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+
+  const {
+    aiMode,
+    capability: webgpuCapability,
+    progress: llmProgress,
+    enableModeWithConsent,
+    unloadModel,
+    clearModelCache,
+    cancelGeneration,
+    enhanceAnswer,
+  } = useLocalLLM();
+
+  // Monotonic request token prevents stale LLM/search responses from leaking across new chats or mode switches
+  const requestTokenRef = useRef(0);
 
   const [scope, setScope] = useState<AudienceScope>(
     profile.role === 'graduate' ? 'graduate' : 'undergraduate'
@@ -59,6 +76,7 @@ export default function App() {
   const [modalArticle, setModalArticle] = useState<Article | null>(null);
 
   const articleMap = useMemo(() => new Map(articles.map((a) => [a.id, a])), [articles]);
+  const allArticleIds = useMemo(() => new Set(articles.map((a) => a.id)), [articles]);
   const currentMessages = activeSession?.messages ?? [];
 
   const handleUpdateProfile = (patch: Partial<UserProfile>) => {
@@ -83,27 +101,34 @@ export default function App() {
     };
 
     const sessionIdAfterUser = appendMessages(activeSessionId, [userMsg]);
+    const myToken = ++requestTokenRef.current;
     setIsSearching(true);
 
     try {
-      const answer = await search(query, activeScope, {
+      const phase4Answer = await search(query, activeScope, {
         conversationId: sessionIdAfterUser,
         role: profile.role,
         campus: profile.campus,
       });
-      if (answer.primaryArticle) {
-        recordRecentArticle(answer.primaryArticle.id);
+      if (requestTokenRef.current !== myToken) return;
+
+      const finalAnswer = await enhanceAnswer(query, phase4Answer, allArticleIds);
+      if (requestTokenRef.current !== myToken) return;
+
+      if (finalAnswer.primaryArticle) {
+        recordRecentArticle(finalAnswer.primaryArticle.id);
       }
       const botMsg: ChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
-        text: answer.coreAnswer,
+        text: finalAnswer.coreAnswer,
         timestamp: Date.now(),
         scope: activeScope,
-        answer,
+        answer: finalAnswer,
       };
       appendMessages(sessionIdAfterUser, [botMsg]);
     } catch (err) {
+      if (requestTokenRef.current !== myToken) return;
       const errMsg: ChatMessage = {
         id: `e-${Date.now()}`,
         role: 'assistant',
@@ -113,7 +138,9 @@ export default function App() {
       };
       appendMessages(sessionIdAfterUser, [errMsg]);
     } finally {
-      setIsSearching(false);
+      if (requestTokenRef.current === myToken) {
+        setIsSearching(false);
+      }
     }
   };
 
@@ -131,6 +158,8 @@ export default function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
         onSelectTab={setActiveTab}
         onNewChat={() => {
+          requestTokenRef.current++;
+          cancelGeneration();
           if (activeSessionId) resetConversation(activeSessionId);
           startNewChat();
         }}
@@ -148,8 +177,11 @@ export default function App() {
           profile={profile}
           scope={scope}
           modelProgress={modelProgress}
+          aiMode={aiMode}
+          llmProgress={llmProgress}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenAISettings={() => setAiSettingsOpen(true)}
           onRetryModel={retryLoadModel}
         />
 
@@ -313,6 +345,21 @@ export default function App() {
         onUpdateProfile={handleUpdateProfile}
         onChangeScope={setScope}
         onClearAllSessions={clearAllSessions}
+      />
+
+      <AISettingsModal
+        open={aiSettingsOpen}
+        aiMode={aiMode}
+        capability={webgpuCapability}
+        progress={llmProgress}
+        onClose={() => setAiSettingsOpen(false)}
+        onConfirmEnableMode={(mode) => {
+          requestTokenRef.current++;
+          enableModeWithConsent(mode);
+        }}
+        onUnloadModel={unloadModel}
+        onClearCache={clearModelCache}
+        onCancelGeneration={cancelGeneration}
       />
 
       <ArticleModal

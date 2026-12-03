@@ -1,5 +1,6 @@
-import { Menu, RefreshCw, SlidersHorizontal, WifiOff } from 'lucide-react';
+import { Cpu, Menu, RefreshCw, SlidersHorizontal, WifiOff } from 'lucide-react';
 import { USER_ROLE_LABELS, type UserProfile } from '../../types/life';
+import { AI_MODE_LABELS, type AIMode, type LocalLLMProgress } from '../../types/localLLM';
 import type { AudienceScope, ModelProgress } from '../../types/regulation';
 import type { ActiveTab } from './Sidebar';
 
@@ -8,8 +9,11 @@ interface HeaderProps {
   profile: UserProfile;
   scope: AudienceScope;
   modelProgress: ModelProgress;
+  aiMode: AIMode;
+  llmProgress: LocalLLMProgress;
   onOpenMobileMenu: () => void;
   onOpenSettings: () => void;
+  onOpenAISettings: () => void;
   onRetryModel: () => void;
 }
 
@@ -41,8 +45,11 @@ export function Header({
   profile,
   scope,
   modelProgress,
+  aiMode,
+  llmProgress,
   onOpenMobileMenu,
   onOpenSettings,
+  onOpenAISettings,
   onRetryModel,
 }: HeaderProps) {
   return (
@@ -62,33 +69,49 @@ export function Header({
         </span>
       </div>
 
-      {/* Right: Plain-language Search Status + Unified Student Settings */}
+      {/* Right: AI Mode Pill + Unified Student Settings */}
       <div className="flex items-center gap-2">
-        {modelProgress.state === 'loading' && (
-          <span
-            className="hidden items-center gap-1.5 rounded-full bg-[#eef4ff] px-3 py-1 text-[12px] font-medium text-[#102e60] sm:inline-flex"
-            title="AI 의미 검색 모델을 준비하는 동안에도 키워드 검색을 바로 사용할 수 있습니다."
-          >
-            <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#2563eb]" />
-            AI 검색 준비 중 {modelProgress.progress}%
+        <button
+          type="button"
+          onClick={onOpenAISettings}
+          aria-label="AI 대화 모드 설정"
+          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[13px] font-semibold transition ${
+            aiMode !== 'fast' && llmProgress.status === 'ready'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+              : llmProgress.status === 'downloading' || llmProgress.status === 'initializing'
+                ? 'border-blue-200 bg-[#eef4ff] text-[#102e60]'
+                : 'border-[#e2e8f0] bg-white text-[#172033] hover:border-[#2563eb] hover:bg-[#f5f7fa]'
+          }`}
+        >
+          <Cpu className="h-3.5 w-3.5 shrink-0" />
+          <span className="hidden sm:inline">
+            {llmProgress.status === 'downloading' || llmProgress.status === 'initializing'
+              ? `AI 준비 ${llmProgress.progress}%`
+              : AI_MODE_LABELS[aiMode].label}
           </span>
-        )}
-        {modelProgress.state === 'ready' && (
-          <span className="hidden items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[12px] font-medium text-emerald-700 sm:inline-flex">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
-            AI 검색 준비 완료
+          <span className="sm:hidden">
+            {aiMode === 'fast' ? '빠른 AI' : '로컬 AI'}
           </span>
-        )}
+        </button>
+
         {modelProgress.state === 'error' && (
           <button
             type="button"
             onClick={onRetryModel}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-[12px] font-medium text-amber-800 hover:bg-amber-100"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-[12px] font-medium text-amber-800 hover:bg-amber-100"
           >
             <WifiOff className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">키워드 검색 모드 (재시도)</span>
-            <span className="sm:hidden">키워드 모드</span>
+            <span className="hidden md:inline">키워드 모드</span>
           </button>
+        )}
+        {modelProgress.state === 'loading' && (
+          <span
+            className="hidden items-center gap-1 rounded-full bg-[#eef4ff] px-2.5 py-1 text-[12px] font-medium text-[#102e60] md:inline-flex"
+            title="의미 검색 인덱스 준비 중 (키워드 검색 즉시 가능)"
+          >
+            <RefreshCw className="h-3 w-3 animate-spin text-[#2563eb]" />
+            {modelProgress.progress}%
+          </span>
         )}
 
         <button

@@ -1,5 +1,6 @@
 import type { ConversationMeta } from './conversation';
 import type { LifeSearchHit } from './life';
+import type { LocalLLMMeta } from './localLLM';
 
 export type Audience = 'undergraduate' | 'graduate';
 export type AudienceScope = Audience | 'all';
@@ -199,6 +200,7 @@ export interface StructuredAnswer {
   hits: RankedHit[];
   lifeItems?: LifeSearchHit[];
   conversationMeta?: ConversationMeta;
+  localLLMMeta?: LocalLLMMeta;
 }
 
 export interface ChatMessage {
