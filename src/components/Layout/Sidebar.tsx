@@ -24,6 +24,7 @@ import {
   Search,
   Settings,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import type { ChatSession } from '../../hooks/useChatSessions';
@@ -31,6 +32,7 @@ import { BrandMark, DanitWordmark } from '../Brand/BrandMark';
 
 export type ActiveTab =
   | 'chat'
+  | 'mydanit'
   | 'benefits'
   | 'graduation'
   | 'gpa'
@@ -64,6 +66,7 @@ interface SidebarProps {
 
 const CORE_MENU: Array<{ id: ActiveTab; label: string; icon: typeof MessageSquare }> = [
   { id: 'chat', label: 'AI 챗봇', icon: MessageSquare },
+  { id: 'mydanit', label: 'MY 단잇', icon: UserCheck },
   { id: 'benefits', label: '학교 혜택', icon: Gift },
   { id: 'graduation', label: '졸업 준비', icon: GraduationCap },
   { id: 'gpa', label: '학점 관리', icon: Calculator },

@@ -20,6 +20,7 @@ interface HeaderProps {
 
 const TAB_TITLES: Record<ActiveTab, string> = {
   chat: '단잇 (DAN:IT)',
+  mydanit: 'MY 단잇',
   benefits: '학교 혜택',
   graduation: '졸업 준비',
   gpa: '학점 관리',

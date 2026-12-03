@@ -200,3 +200,15 @@
 - **개별 곰 마스코트 SVG 에셋 제작**: `src/components/Brand/BrandMark.tsx`(`default`, `compact`, `study`, `guide` + `DanitWordmark`), `public/brand/danit-{default,study,guide}.svg`, `public/favicon.svg`, `public/og-share.png`(1200×630 PNG).
 - **브랜드 팔레트 및 전역 UI 반영**: `#0B2D6B`, `#2F6EF7`, `#E6F0FF`, `#FFFFFF`, `#FFC83D` 토큰 적용, `Header`, `Sidebar`, `ChatPage`, `AgentResultPanel`, `AboutPage`, `AnswerCard`, `index.html`, `README.md` 전체를 **단잇 (DAN:IT) — 단국과 학생을 잇다**로 통일(비공식 학생 공모전 프로젝트 고지 유지).
 - **문서화**: `docs/BRAND_UPDATE_REPORT.md`, `docs/DESIGN_SYSTEM.md` 갱신 완료.
+
+---
+
+### DAN:IT Personal Academic Manager & Student Life Assistant (P0 + P1 완료)
+- **기준 커밋**: `c10bd57`. 기존 단잇 브랜드·곰 마스코트·검색·대화·Local LLM·Agent 기능 및 성능 무손실 유지.
+- **P0 개인 학사 DB & 계산 엔진**:
+  - `src/types/personal.ts`, `src/services/personal/personalDb.ts` (네이티브 `IndexedDB` + 테스트용 메모리 백엔드), `academicMetrics.ts` (원시 합계 기반 누적·전공 평점, `null` 산정 불가 구분, `retakeOf` F→A 취득학점 처리, 확정/예상/포기 분리), `backupService.ts` (Zod 검증 JSON 백업/복원 미리보기, CSV 내보내기).
+  - `nlCourseParser.ts`, `personalAgent.ts`, `toolRegistry.ts`: 8개 개인 데이터 도구(변경 3종 + 읽기 5종) 등록, 모든 변경은 미리보기 확인 후에만 DB 저장.
+- **P0+P1 MY 단잇 대시보드 (`src/pages/MyDanitPage.tsx`, `usePersonalAcademic.ts`)**:
+  - 성적·평점 대시보드(SVG 학기/누적 평점 그래프, 재수강 후보, 과목 CRUD, 빈 상태 곰 마스코트), 개인 시간표(충돌 감지·다음 수업 안내), 과제·시험 일정(D-Day·ICS 내보내기), 백업/복원/삭제, `GraduationPage.tsx` 개인 취득학점 연동.
+- **검증 결과**: `tests/personalAcademicManager.test.ts` (22개 시나리오) 포함 Pytest **3/3 PASSED**, Vitest **10개 파일 / 35/35 PASSED**, `tsc -b && vite build` **PASS**.
+- **문서화**: `PERSONAL_DATA_SCHEMA.md`, `PERSONAL_ACADEMIC_MANAGER.md`, `PERSONAL_DATA_PRIVACY.md`, `PERSONAL_MANAGER_TEST_REPORT.md`.

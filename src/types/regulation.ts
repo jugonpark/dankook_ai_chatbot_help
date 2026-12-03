@@ -1,5 +1,6 @@
 import type { AgentMeta } from './agent';
 import type { ConversationMeta } from './conversation';
+import type { PendingCourseMutation } from './personal';
 import type { LifeSearchHit } from './life';
 import type { LocalLLMMeta } from './localLLM';
 
@@ -203,6 +204,7 @@ export interface StructuredAnswer {
   conversationMeta?: ConversationMeta;
   localLLMMeta?: LocalLLMMeta;
   agentMeta?: AgentMeta;
+  pendingPersonalMutation?: PendingCourseMutation;
 }
 
 export interface ChatMessage {

@@ -38,6 +38,8 @@ interface ChatPageProps {
   onOpenArticle: (article: Article) => void;
   onNavigateTab: (tab: ActiveTab) => void;
   onOpenSettings: () => void;
+  onConfirmPersonalMutation?: () => void;
+  onCancelPersonalMutation?: () => void;
 }
 
 type PromptIconKind = 'rule' | 'calc' | 'benefit' | 'grad' | 'career' | 'admin';
@@ -110,6 +112,8 @@ export function ChatPage({
   onOpenArticle,
   onNavigateTab,
   onOpenSettings,
+  onConfirmPersonalMutation,
+  onCancelPersonalMutation,
 }: ChatPageProps) {
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -264,6 +268,8 @@ export function ChatPage({
                         onSend(msg.answer!.query, newScope);
                       }}
                       onNavigateTab={onNavigateTab}
+                      onConfirmPersonalMutation={onConfirmPersonalMutation}
+                      onCancelPersonalMutation={onCancelPersonalMutation}
                     />
                   ) : (
                     <p className="text-[16px] leading-[1.7] text-[var(--text-primary)]">

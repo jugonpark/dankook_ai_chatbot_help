@@ -4,6 +4,7 @@ import { Sidebar, type ActiveTab } from './components/Layout/Sidebar';
 import { FEATURE_FLAGS } from './config/featureFlags';
 import { useChatSessions } from './hooks/useChatSessions';
 import { useLocalLLM } from './hooks/useLocalLLM';
+import { usePersonalAcademic } from './hooks/usePersonalAcademic';
 import { useRuleSearch } from './hooks/useRuleSearch';
 import { useUserProfile } from './hooks/useUserProfile';
 import { ChatPage } from './pages/ChatPage';
@@ -43,6 +44,9 @@ const GraduationPage = lazy(() =>
 );
 const LifeCatalogPage = lazy(() =>
   import('./pages/LifeCatalogPage').then((m) => ({ default: m.LifeCatalogPage }))
+);
+const MyDanitPage = lazy(() =>
+  import('./pages/MyDanitPage').then((m) => ({ default: m.MyDanitPage }))
 );
 const RevisionsPage = lazy(() =>
   import('./pages/RevisionsPage').then((m) => ({ default: m.RevisionsPage }))
@@ -97,6 +101,8 @@ export default function App() {
     enhanceAnswer,
   } = useLocalLLM();
 
+  const personal = usePersonalAcademic();
+
   // Monotonic request token prevents stale LLM/search responses from leaking across new chats or mode switches
   const requestTokenRef = useRef(0);
 
@@ -136,6 +142,26 @@ export default function App() {
     setIsSearching(true);
 
     try {
+      // Personal Academic Manager: handle NL grade registration/update/delete & personal read queries
+      const personalAnswer = await personal.tryHandlePersonalChatTurn(
+        sessionIdAfterUser,
+        query,
+        activeScope
+      );
+      if (personalAnswer) {
+        if (requestTokenRef.current !== myToken) return;
+        const botMsg: ChatMessage = {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: personalAnswer.coreAnswer,
+          timestamp: Date.now(),
+          scope: activeScope,
+          answer: personalAnswer,
+        };
+        appendMessages(sessionIdAfterUser, [botMsg]);
+        return;
+      }
+
       const phase4Answer = await search(query, activeScope, {
         conversationId: sessionIdAfterUser,
         role: profile.role,
@@ -205,7 +231,10 @@ export default function App() {
         onNewChat={() => {
           requestTokenRef.current++;
           cancelGeneration();
-          if (activeSessionId) resetConversation(activeSessionId);
+          if (activeSessionId) {
+            resetConversation(activeSessionId);
+            personal.clearChatMutationSession(activeSessionId);
+          }
           startNewChat();
         }}
         onSelectSession={selectSession}
@@ -258,6 +287,38 @@ export default function App() {
               onOpenArticle={handleOpenArticle}
               onNavigateTab={setActiveTab}
               onOpenSettings={() => setSettingsOpen(true)}
+              onConfirmPersonalMutation={async () => {
+                if (!activeSessionId) return;
+                const res = await personal.confirmChatMutation(activeSessionId, scope);
+                if (res) {
+                  appendMessages(activeSessionId, [
+                    {
+                      id: `a-${Date.now()}`,
+                      role: 'assistant',
+                      text: res.coreAnswer,
+                      timestamp: Date.now(),
+                      scope,
+                      answer: res,
+                    },
+                  ]);
+                }
+              }}
+              onCancelPersonalMutation={() => {
+                if (!activeSessionId) return;
+                const res = personal.cancelChatMutation(activeSessionId, scope);
+                if (res) {
+                  appendMessages(activeSessionId, [
+                    {
+                      id: `a-${Date.now()}`,
+                      role: 'assistant',
+                      text: res.coreAnswer,
+                      timestamp: Date.now(),
+                      scope,
+                      answer: res,
+                    },
+                  ]);
+                }
+              }}
             />
           </main>
         ) : (
@@ -269,6 +330,29 @@ export default function App() {
                 </div>
               }
             >
+              {activeTab === 'mydanit' && (
+                <MyDanitPage
+                  snapshot={personal.snapshot}
+                  summary={personal.summary}
+                  storageError={personal.storageError}
+                  onAddCourses={personal.addCourses}
+                  onDeleteCourse={personal.deleteCourse}
+                  onUpdateProfile={personal.updateProfile}
+                  onAddTimetable={personal.addTimetableEntry}
+                  onDeleteTimetable={personal.deleteTimetableEntry}
+                  onAddTask={personal.addTask}
+                  onToggleTask={personal.toggleTask}
+                  onDeleteTask={personal.deleteTask}
+                  onClearGrades={personal.clearGradesOnly}
+                  onClearAll={personal.clearAllPersonalData}
+                  onRestoreBackup={personal.restoreSnapshot}
+                  onGoToChatWithPrompt={(prompt) => {
+                    setActiveTab('chat');
+                    void handleSend(prompt);
+                  }}
+                />
+              )}
+
               {activeTab === 'benefits' && (
               <LifeCatalogPage
                 title="학교 혜택 (무료 소프트웨어 · IT 서비스)"
@@ -284,7 +368,11 @@ export default function App() {
             )}
 
             {activeTab === 'graduation' && (
-              <GraduationPage articleMap={articleMap} onOpenArticle={handleOpenArticle} />
+              <GraduationPage
+                articleMap={articleMap}
+                onOpenArticle={handleOpenArticle}
+                personalSummary={personal.summary}
+              />
             )}
 
             {activeTab === 'gpa' && (

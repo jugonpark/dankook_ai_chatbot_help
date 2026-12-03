@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckSquare, ExternalLink, GraduationCap, Square } from 'lucide-react';
+import type { PersonalAcademicSummary } from '../services/personal/academicMetrics';
 import type { Article } from '../types/regulation';
 
 interface GraduationPageProps {
   articleMap: Map<string, Article>;
   onOpenArticle: (article: Article) => void;
+  personalSummary?: PersonalAcademicSummary;
 }
 
 const CHECKLIST_KEY = 'dku-rule-finder:grad-checklist';
@@ -73,7 +75,11 @@ const COMPARISON_ROWS = [
   },
 ];
 
-export function GraduationPage({ articleMap, onOpenArticle }: GraduationPageProps) {
+export function GraduationPage({
+  articleMap,
+  onOpenArticle,
+  personalSummary,
+}: GraduationPageProps) {
   const [checked, setChecked] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(CHECKLIST_KEY);
@@ -123,6 +129,23 @@ export function GraduationPage({ articleMap, onOpenArticle }: GraduationPageProp
           <ExternalLink className="h-3.5 w-3.5" />
         </a>
       </div>
+
+      {/* Personalized MY 단잇 Credit Progress (clearly labeled as self-managed estimate) */}
+      {personalSummary && personalSummary.earnedCredits > 0 && (
+        <div className="rounded-2xl border border-[#dbeafe] bg-[var(--accent-tint)]/60 p-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-bold text-[var(--primary)]">
+              MY 단잇 개인 취득학점 현황 (사용자 입력 목표 기준 · 공식 졸업 판정 아님)
+            </span>
+            <span className="font-bold text-[var(--accent)]">
+              취득 {personalSummary.earnedCredits}학점
+              {personalSummary.graduationProgress.targetCredits !== null
+                ? ` / 목표 ${personalSummary.graduationProgress.targetCredits}학점 (잔여 ${personalSummary.graduationProgress.remainingCredits}학점 · ${personalSummary.graduationProgress.percent}%)`
+                : ' (MY 단잇에서 목표학점 설정 가능)'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Honest disclaimer banner */}
       <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-950">

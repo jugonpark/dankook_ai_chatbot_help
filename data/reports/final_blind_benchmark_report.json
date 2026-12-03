@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T15:59:39.872Z",
+  "generatedAt": "2026-12-03T16:25:43.214Z",
   "dataset": "data/evaluation/final_blind_52_queries.json (52 truly held-out blind queries)",
   "note": "Single-pass blind evaluation on frozen pipeline. Zero rules or weights were adjusted using these queries.",
   "baseline_C_hybrid": {
@@ -14,8 +14,8 @@
       "lifeTop3Rate": 100,
       "multiArticleAllExpectedRate": 100,
       "outOfScopeRefusalRate": 100,
-      "avgLatencyMs": 18.41,
-      "p95LatencyMs": 42.97
+      "avgLatencyMs": 13.28,
+      "p95LatencyMs": 34.76
     },
     "misses": []
   },
@@ -31,8 +31,8 @@
       "lifeTop3Rate": 100,
       "multiArticleAllExpectedRate": 100,
       "outOfScopeRefusalRate": 100,
-      "avgLatencyMs": 10.16,
-      "p95LatencyMs": 32.04
+      "avgLatencyMs": 9.26,
+      "p95LatencyMs": 23.73
     },
     "misses": []
   }

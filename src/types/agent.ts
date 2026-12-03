@@ -9,7 +9,9 @@ export type AgentGoal =
   | 'graduate_degree_prep'
   | 'scholarship_search'
   | 'credit_planning'
-  | 'regulation_comparison';
+  | 'regulation_comparison'
+  | 'personal_grade_manage'
+  | 'personal_grade_query';
 
 export type ToolId =
   // P0 tools
@@ -26,9 +28,23 @@ export type ToolId =
   | 'findScholarships'
   | 'findStudentBenefits'
   | 'findAcademicService'
-  | 'createActionPlan';
+  | 'createActionPlan'
+  // Personal Academic Manager tools (Read vs Mutation separated)
+  | 'addCourseRecords'
+  | 'updateCourseRecord'
+  | 'deleteCourseRecord'
+  | 'getSemesterGrades'
+  | 'getCumulativeGPA'
+  | 'getMajorGPA'
+  | 'analyzeRetakeCandidates'
+  | 'getGraduationProgress';
 
-export type ToolExecutionMode = 'deterministic_calc' | 'local_retrieval' | 'structured_builder';
+export type ToolExecutionMode =
+  | 'deterministic_calc'
+  | 'local_retrieval'
+  | 'structured_builder'
+  | 'personal_read'
+  | 'personal_mutation';
 export type ToolRiskLevel = 'low' | 'medium';
 
 export interface ToolDefinition<TInput = unknown, TOutput = unknown> {
@@ -44,6 +60,7 @@ export interface ToolDefinition<TInput = unknown, TOutput = unknown> {
   executionMode: ToolExecutionMode;
   timeout: number; // ms
   riskLevel: ToolRiskLevel;
+  requiresConfirmation?: boolean;
   enabled: boolean;
 }
 

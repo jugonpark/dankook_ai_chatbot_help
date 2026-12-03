@@ -463,6 +463,15 @@ async function dispatchAllowlistedTool(
         data: { created: true },
       };
     }
+
+    default: {
+      return {
+        ok: false,
+        summary: '개인 학사 데이터 도구는 PersonalAgentController를 통해 명시적 확인 후 실행됩니다.',
+        evidenceIds: [],
+        assumptions: [],
+      };
+    }
   }
 }
 

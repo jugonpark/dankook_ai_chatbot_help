@@ -29,6 +29,8 @@ interface AnswerCardProps {
   onAskQuestion: (question: string) => void;
   onSwitchScope: (scope: AudienceScope) => void;
   onNavigateTab?: (tab: ActiveTab) => void;
+  onConfirmPersonalMutation?: () => void;
+  onCancelPersonalMutation?: () => void;
 }
 
 interface FeatureShortcut {
@@ -132,6 +134,8 @@ export function AnswerCard({
   onAskQuestion,
   onSwitchScope,
   onNavigateTab,
+  onConfirmPersonalMutation,
+  onCancelPersonalMutation,
 }: AnswerCardProps) {
   const [showOriginal, setShowOriginal] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -259,6 +263,81 @@ export function AnswerCard({
         </div>
 
         <AgentResultPanel agentMeta={answer.agentMeta} />
+
+        {answer.pendingPersonalMutation && (
+          <div className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50/70 p-4 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-950">
+                아직 저장되지 않음 · 확인 대기
+              </span>
+              <span className="font-semibold text-[var(--primary)]">
+                {answer.pendingPersonalMutation.summary}
+              </span>
+            </div>
+
+            {answer.pendingPersonalMutation.courses.length > 0 && (
+              <div className="overflow-x-auto rounded-xl border border-amber-200 bg-white">
+                <table className="w-full border-collapse text-left text-[12.5px]">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-slate-50 text-slate-600">
+                      <th className="px-3 py-1.5">학기</th>
+                      <th className="px-3 py-1.5">과목명</th>
+                      <th className="px-3 py-1.5">학점</th>
+                      <th className="px-3 py-1.5">성적</th>
+                      <th className="px-3 py-1.5">이수구분</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {answer.pendingPersonalMutation.courses.map((c, idx) => (
+                      <tr key={idx} className="border-b border-slate-50">
+                        <td className="px-3 py-1.5">
+                          {c.academicYear} {c.semester}
+                        </td>
+                        <td className="px-3 py-1.5 font-semibold text-[var(--text-primary)]">
+                          {c.courseName}
+                        </td>
+                        <td className="px-3 py-1.5">{c.credits}</td>
+                        <td className="px-3 py-1.5 font-bold text-[var(--primary)]">{c.grade}</td>
+                        <td className="px-3 py-1.5">{c.courseCategory}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {answer.pendingPersonalMutation.warnings.length > 0 && (
+              <ul className="list-disc space-y-0.5 pl-4 text-[12px] text-amber-900">
+                {answer.pendingPersonalMutation.warnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            )}
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              {onConfirmPersonalMutation && (
+                <button
+                  type="button"
+                  onClick={onConfirmPersonalMutation}
+                  className="min-h-[38px] rounded-xl bg-[var(--primary)] px-4 py-1.5 font-semibold text-white hover:bg-[var(--primary-hover)]"
+                >
+                  {answer.pendingPersonalMutation.action === 'delete'
+                    ? '삭제 확인'
+                    : '로컬 저장 확인'}
+                </button>
+              )}
+              {onCancelPersonalMutation && (
+                <button
+                  type="button"
+                  onClick={onCancelPersonalMutation}
+                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-4 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  취소
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {conv?.comparisonTable && (
           <div className="overflow-x-auto rounded-xl border border-[#e2e8f0] bg-white">
