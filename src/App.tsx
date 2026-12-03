@@ -74,6 +74,8 @@ export default function App() {
     selectSession,
     appendMessages,
     deleteSession,
+    togglePinSession,
+    renameSession,
     clearAllSessions,
   } = useChatSessions();
 
@@ -181,8 +183,14 @@ export default function App() {
     }
   };
 
+  const handleCancelSearch = () => {
+    requestTokenRef.current++;
+    cancelGeneration();
+    setIsSearching(false);
+  };
+
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-[#f5f7fa] text-[#172033]">
+    <div className="h-dvh-safe flex w-full overflow-hidden bg-[var(--bg)] text-[var(--text-primary)]">
       {/* Left Collapsible Sidebar (Desktop) + Slide-over Drawer (Mobile) */}
       <Sidebar
         activeTab={activeTab}
@@ -205,6 +213,8 @@ export default function App() {
           resetConversation(id);
           deleteSession(id);
         }}
+        onTogglePinSession={togglePinSession}
+        onRenameSession={renameSession}
       />
 
       {/* Main Content Shell */}
@@ -244,6 +254,7 @@ export default function App() {
               onToggleFavorite={toggleFavorite}
               onChangeScope={setScope}
               onSend={handleSend}
+              onCancel={handleCancelSearch}
               onOpenArticle={handleOpenArticle}
               onNavigateTab={setActiveTab}
               onOpenSettings={() => setSettingsOpen(true)}

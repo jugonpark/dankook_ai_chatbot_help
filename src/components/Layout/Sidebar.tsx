@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   Bookmark,
@@ -7,6 +7,7 @@ import {
   Building2,
   Calculator,
   Calendar,
+  Check,
   ChevronDown,
   ChevronRight,
   ClipboardList,
@@ -17,13 +18,16 @@ import {
   MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
+  Pin,
   Plus,
+  Search,
   Settings,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import type { ChatSession } from '../../hooks/useChatSessions';
+import { BrandMark } from '../Brand/BrandMark';
 
 export type ActiveTab =
   | 'chat'
@@ -54,6 +58,8 @@ interface SidebarProps {
   onNewChat: () => void;
   onSelectSession: (id: string) => void;
   onDeleteSession: (id: string) => void;
+  onTogglePinSession?: (id: string) => void;
+  onRenameSession?: (id: string, title: string) => void;
 }
 
 const CORE_MENU: Array<{ id: ActiveTab; label: string; icon: typeof MessageSquare }> = [
@@ -86,10 +92,41 @@ export function Sidebar({
   onNewChat,
   onSelectSession,
   onDeleteSession,
+  onTogglePinSession,
+  onRenameSession,
 }: SidebarProps) {
   const [moreOpen, setMoreOpen] = useState(
     MORE_MENU.some((m) => m.id === activeTab)
   );
+  const [historyQuery, setHistoryQuery] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Escape key closes mobile Drawer cleanly
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileOpen, onCloseMobile]);
+
+  const groupedSessions = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    const filtered = q
+      ? sessions.filter((s) => s.title.toLowerCase().includes(q))
+      : sessions;
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const todayTs = startOfToday.getTime();
+
+    const pinned = filtered.filter((s) => s.pinned);
+    const today = filtered.filter((s) => !s.pinned && s.updatedAt >= todayTs);
+    const earlier = filtered.filter((s) => !s.pinned && s.updatedAt < todayTs);
+    return { pinned, today, earlier, total: filtered.length };
+  }, [sessions, historyQuery]);
 
   const handleNav = (tab: ActiveTab) => {
     onSelectTab(tab);
@@ -112,14 +149,12 @@ export function Sidebar({
             onClick={handleNew}
             className="flex items-center gap-2.5 text-left"
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#102e60] text-white">
-              <Sparkles className="h-4 w-4" />
-            </div>
+            <BrandMark size={32} />
             <div>
-              <span className="block text-[15px] font-bold tracking-tight text-[#102e60]">
+              <span className="block text-[15px] font-bold tracking-tight text-[var(--primary)]">
                 단국學칙 AI
               </span>
-              <span className="block text-[11px] text-[#64748b]">DKU Rule Finder</span>
+              <span className="block text-[11px] text-[var(--text-secondary)]">DKU Rule Finder</span>
             </div>
           </button>
         )}
@@ -225,42 +260,160 @@ export function Sidebar({
           </div>
         )}
 
-        {/* Recent Chat History */}
+        {/* Recent Chat History (Search, Pin, Rename, Date Group, Confirm Delete) */}
         {!isCompact && sessions.length > 0 && (
-          <div className="border-t border-[#e2e8f0] pt-3">
-            <p className="mb-1.5 px-3 text-[12px] font-semibold text-[#64748b]">최근 대화</p>
-            <div className="space-y-0.5">
-              {sessions.slice(0, 8).map((s) => {
-                const isCurrent = activeTab === 'chat' && activeSessionId === s.id;
-                return (
-                  <div
-                    key={s.id}
-                    className={`group flex items-center justify-between rounded-xl transition ${
-                      isCurrent ? 'bg-[#eef4ff] text-[#102e60]' : 'hover:bg-[#f5f7fa]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectSession(s.id);
-                        handleNav('chat');
-                      }}
-                      className="min-h-[38px] flex-1 truncate px-3 py-2 text-left text-[13px] font-medium"
-                    >
-                      {s.title}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteSession(s.id)}
-                      aria-label={`'${s.title}' 대화 삭제`}
-                      className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#94a3b8] opacity-70 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
+          <div className="border-t border-[var(--border)] pt-3">
+            <div className="mb-1.5 flex items-center justify-between px-3">
+              <p className="text-[12px] font-semibold text-[var(--text-secondary)]">
+                최근 대화 ({sessions.length}/20)
+              </p>
             </div>
+            {sessions.length >= 3 && (
+              <div className="mb-2 px-2">
+                <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] px-2.5 py-1.5">
+                  <Search className="h-3.5 w-3.5 shrink-0 text-[#94a3b8]" />
+                  <input
+                    type="text"
+                    value={historyQuery}
+                    onChange={(e) => setHistoryQuery(e.target.value)}
+                    placeholder="대화 제목 검색"
+                    aria-label="최근 대화 제목 검색"
+                    className="w-full bg-transparent text-[12px] text-[var(--text-primary)] placeholder:text-[#94a3b8] focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {(
+              [
+                ['고정됨', groupedSessions.pinned],
+                ['오늘', groupedSessions.today],
+                ['이전', groupedSessions.earlier],
+              ] as Array<[string, ChatSession[]]>
+            ).map(([groupLabel, list]) =>
+              list.length === 0 ? null : (
+                <div key={groupLabel} className="mb-2">
+                  <p className="px-3 py-0.5 text-[11px] font-medium text-[#94a3b8]">
+                    {groupLabel}
+                  </p>
+                  <div className="space-y-0.5">
+                    {list.map((s) => {
+                      const isCurrent = activeTab === 'chat' && activeSessionId === s.id;
+                      const isEditing = editingId === s.id;
+                      const isConfirmingDel = confirmDeleteId === s.id;
+
+                      return (
+                        <div
+                          key={s.id}
+                          className={`group flex items-center justify-between rounded-xl transition ${
+                            isCurrent
+                              ? 'bg-[var(--accent-tint)] text-[var(--primary)]'
+                              : 'hover:bg-[var(--bg)]'
+                          }`}
+                        >
+                          {isEditing ? (
+                            <form
+                              className="flex flex-1 items-center gap-1 px-2 py-1"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                onRenameSession?.(s.id, editingTitle);
+                                setEditingId(null);
+                              }}
+                            >
+                              <input
+                                type="text"
+                                value={editingTitle}
+                                onChange={(e) => setEditingTitle(e.target.value)}
+                                autoFocus
+                                className="w-full rounded border border-[var(--accent)] bg-white px-2 py-1 text-[12px] focus:outline-none"
+                              />
+                              <button
+                                type="submit"
+                                aria-label="이름 저장"
+                                className="flex h-7 w-7 items-center justify-center rounded bg-[var(--primary)] text-white"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                            </form>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onSelectSession(s.id);
+                                  handleNav('chat');
+                                }}
+                                className="min-h-[38px] flex-1 truncate px-3 py-2 text-left text-[13px] font-medium"
+                              >
+                                {s.title}
+                              </button>
+
+                              {isConfirmingDel ? (
+                                <div className="mr-1 flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setConfirmDeleteId(null);
+                                      onDeleteSession(s.id);
+                                    }}
+                                    className="rounded bg-rose-600 px-2 py-1 text-[11px] font-semibold text-white"
+                                  >
+                                    삭제
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(null)}
+                                    className="rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] text-slate-600"
+                                  >
+                                    취소
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="mr-1 flex shrink-0 items-center opacity-75 transition group-hover:opacity-100">
+                                  {onTogglePinSession && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onTogglePinSession(s.id)}
+                                      aria-label={s.pinned ? '고정 해제' : '대화 고정'}
+                                      className={`flex h-7 w-7 items-center justify-center rounded-lg hover:bg-slate-200/70 ${
+                                        s.pinned ? 'text-[var(--accent)]' : 'text-[#94a3b8]'
+                                      }`}
+                                    >
+                                      <Pin className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                  {onRenameSession && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingId(s.id);
+                                        setEditingTitle(s.title);
+                                      }}
+                                      aria-label={`'${s.title}' 제목 변경`}
+                                      className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94a3b8] hover:bg-slate-200/70 hover:text-[var(--primary)]"
+                                    >
+                                      <Pencil className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId(s.id)}
+                                    aria-label={`'${s.title}' 대화 삭제`}
+                                    className="flex h-7 w-7 items-center justify-center rounded-lg text-[#94a3b8] hover:bg-rose-50 hover:text-rose-600"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )
+            )}
           </div>
         )}
       </div>

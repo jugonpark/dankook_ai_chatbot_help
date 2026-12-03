@@ -5,6 +5,7 @@ export interface ChatSession {
   id: string;
   title: string;
   updatedAt: number;
+  pinned?: boolean;
   messages: ChatMessage[];
 }
 
@@ -92,6 +93,24 @@ export function useChatSessions() {
     [activeSessionId]
   );
 
+  const togglePinSession = useCallback((id: string) => {
+    setSessions((prev) => {
+      const next = prev.map((s) => (s.id === id ? { ...s, pinned: !s.pinned } : s));
+      saveSessions(next);
+      return next;
+    });
+  }, []);
+
+  const renameSession = useCallback((id: string, newTitle: string) => {
+    const clean = newTitle.trim();
+    if (!clean) return;
+    setSessions((prev) => {
+      const next = prev.map((s) => (s.id === id ? { ...s, title: clean.slice(0, 40) } : s));
+      saveSessions(next);
+      return next;
+    });
+  }, []);
+
   const clearAllSessions = useCallback(() => {
     setSessions([]);
     setActiveSessionId(null);
@@ -106,6 +125,8 @@ export function useChatSessions() {
     selectSession,
     appendMessages,
     deleteSession,
+    togglePinSession,
+    renameSession,
     clearAllSessions,
   };
 }

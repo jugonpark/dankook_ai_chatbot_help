@@ -3,13 +3,21 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>단국學칙 AI — DKU Rule Finder</title>
     <meta
       name="description"
-      content="복잡한 단국대학교 학칙을 한 번의 질문으로. 외부 LLM API 없이 브라우저에서 실행되는 AI 의미 기반 학칙 검색 서비스."
+      content="당신의 단국생활을 더 쉽게. 공식 단국대학교 학칙·시행세칙과 학교 안내를 바탕으로 브라우저에서 직접 동작하는 On-device AI 학사 어시스턴트."
     />
+    <meta property="og:title" content="단국學칙 AI — DKU Rule Finder" />
+    <meta
+      property="og:description"
+      content="입학부터 졸업까지, 공식 학칙과 대학생활 정보를 외부 API 없이 브라우저에서 바로 검색하세요."
+    />
+    <meta property="og:image" content="./og-share.svg" />
+    <meta property="og:type" content="website" />
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased">
+  <body class="bg-[var(--bg)] text-[var(--text-primary)] antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

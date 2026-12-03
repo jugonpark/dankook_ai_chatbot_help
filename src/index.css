@@ -6,13 +6,36 @@
   --color-dku-accent: #2563eb;
   --color-dku-bg: #f5f7fa;
   --color-dku-surface: #ffffff;
+  --color-dku-surface-elevated: #f8fafc;
   --color-dku-text: #172033;
   --color-dku-muted: #64748b;
   --color-dku-border: #e2e8f0;
   --color-dku-tint: #eef4ff;
+  --color-dku-success: #059669;
+  --color-dku-warning: #d97706;
+  --color-dku-error: #dc2626;
 }
 
 :root {
+  /* Unified Semantic Design System Tokens */
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --surface-elevated: #f8fafc;
+  --primary: #102e60;
+  --primary-hover: #0b2247;
+  --accent: #2563eb;
+  --accent-tint: #eef4ff;
+  --text-primary: #172033;
+  --text-secondary: #64748b;
+  --border: #e2e8f0;
+  --success: #059669;
+  --warning: #d97706;
+  --error: #dc2626;
+  --radius-card: 16px;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-elevated: 0 8px 24px rgba(15, 23, 42, 0.08);
+
+  /* System Korean font stack (zero external webfont latency, Pretendard used if installed) */
   font-family:
     'Pretendard Variable',
     'Pretendard',
@@ -22,8 +45,8 @@
     'Malgun Gothic',
     'Segoe UI',
     sans-serif;
-  color: #172033;
-  background-color: #f5f7fa;
+  color: var(--text-primary);
+  background-color: var(--bg);
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
 }
@@ -37,13 +60,45 @@ body,
   word-break: keep-all;
 }
 
+/* Mobile keyboard-safe dynamic viewport height with fallback */
+.h-dvh-safe {
+  height: 100vh;
+  height: 100dvh;
+}
+
 /* Accessible focus outlines across interactive controls */
 :focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
 /* Mobile safe-area helper */
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* Subtle 160ms micro-interaction for newly appended chat messages */
+@keyframes msgFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-msg-in {
+  animation: msgFadeIn 160ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-msg-in {
+    animation: none;
+  }
+  * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

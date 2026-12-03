@@ -1,0 +1,17 @@
+<svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="1200" height="630" fill="#F5F7FA" />
+  <rect x="48" y="48" width="1104" height="534" rx="32" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="2" />
+  <rect x="104" y="136" width="96" height="96" rx="26" fill="#102E60" />
+  <path d="M126.8 168.4C126.8 161.77 132.17 156.4 138.8 156.4H165.2C171.83 156.4 177.2 161.77 177.2 168.4V190C177.2 196.63 171.83 202 165.2 202H148.4L135.2 211.6V202H138.8C132.17 202 126.8 196.63 126.8 190V168.4Z" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-width="4.2" stroke-linejoin="round" />
+  <path d="M137.6 170.8C142.88 170.8 147.68 172.24 152 175.12C156.32 172.24 161.12 170.8 166.4 170.8V189.52C161.12 189.52 156.32 190.96 152 193.84C147.68 190.96 142.88 189.52 137.6 189.52V170.8Z" fill="#FFFFFF" />
+  <circle cx="174.8" cy="161.2" r="7.8" fill="#3B82F6" stroke="#102E60" stroke-width="3.2" />
+  <text x="104" y="305" fill="#102E60" font-family="sans-serif" font-size="56" font-weight="800">단국學칙 AI — DKU Rule Finder</text>
+  <text x="104" y="368" fill="#475569" font-family="sans-serif" font-size="30" font-weight="500">당신의 단국생활을 더 쉽게. 입학부터 졸업까지, 무엇이든 물어보세요.</text>
+  <rect x="104" y="424" width="248" height="46" rx="23" fill="#EEF4FF" />
+  <text x="128" y="454" fill="#102E60" font-family="sans-serif" font-size="20" font-weight="700">공식 학칙·시행세칙 기반</text>
+  <rect x="368" y="424" width="268" height="46" rx="23" fill="#EEF4FF" />
+  <text x="392" y="454" fill="#102E60" font-family="sans-serif" font-size="20" font-weight="700">외부 API 없는 On-device AI</text>
+  <rect x="652" y="424" width="252" height="46" rx="23" fill="#EEF4FF" />
+  <text x="676" y="454" fill="#102E60" font-family="sans-serif" font-size="20" font-weight="700">학점 시뮬레이터 · Agent</text>
+  <text x="104" y="532" fill="#94A3B8" font-family="sans-serif" font-size="18">단국대학교 공식 서비스가 아닌 학생 공모전 프로젝트입니다.</text>
+</svg>

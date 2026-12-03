@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-03T13:38:28.989Z",
+  "generatedAt": "2026-12-03T15:18:01.183Z",
   "mode": "rule_planner_agent_fast_mode",
   "note": "Deterministic Agent Orchestrator & Tool Registry evaluation (Fast Mode). Live browser WebGPU Qwen3.5-0.8B / 2B planner/explainer runs are separated and marked unverified until executed on a WebGPU GPU.",
   "totalScenarios": 14,
@@ -10,8 +10,8 @@
     "calculationAccuracy": 100,
     "invalidToolExecutionRate": 0,
     "unnecessaryToolCallRate": 0,
-    "avgLatencyMs": 3.5,
-    "p95LatencyMs": 10
+    "avgLatencyMs": 3.43,
+    "p95LatencyMs": 12
   },
   "scenarios": [
     {
@@ -23,7 +23,7 @@
       "calcAccurate": true,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 10
+      "latencyMs": 12
     },
     {
       "id": "S02",
@@ -45,7 +45,7 @@
       "calcAccurate": null,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 6
+      "latencyMs": 7
     },
     {
       "id": "S04",
@@ -56,7 +56,7 @@
       "calcAccurate": null,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 3
+      "latencyMs": 4
     },
     {
       "id": "S05",
@@ -67,7 +67,7 @@
       "calcAccurate": null,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 1
+      "latencyMs": 2
     },
     {
       "id": "S06",
@@ -78,7 +78,7 @@
       "calcAccurate": true,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 1
+      "latencyMs": 2
     },
     {
       "id": "S07",
@@ -89,7 +89,7 @@
       "calcAccurate": true,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 1
+      "latencyMs": 2
     },
     {
       "id": "S08",
@@ -111,7 +111,7 @@
       "calcAccurate": true,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 7
+      "latencyMs": 2
     },
     {
       "id": "S12",
@@ -144,7 +144,7 @@
       "calcAccurate": null,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 7
+      "latencyMs": 5
     },
     {
       "id": "S15",
@@ -166,7 +166,7 @@
       "calcAccurate": true,
       "evidenceMatched": true,
       "fallbackTriggered": false,
-      "latencyMs": 3
+      "latencyMs": 2
     }
   ]
 }

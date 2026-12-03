@@ -178,3 +178,17 @@
   - `dist/` 감사: 외부 LLM API **0건**, 원본 PDF/HWP **0건**, 개인 로컬 경로 **0건**.
 - **전체 회귀 테스트 & 빌드**: Pytest **3/3 PASSED**, Vitest **9개 파일 / 32/32 PASSED**, `tsc -b && vite build` **PASS**.
 - **문서화**: `RELEASE_CHECKLIST.md`, `PERFORMANCE_OPTIMIZATION_REPORT.md`, `MOBILE_COMPATIBILITY_REPORT.md`, `PRIVACY_AND_NETWORK_REPORT.md`, `FINAL_LOCAL_LLM_BENCHMARK.md`, `DATA_MAINTENANCE_GUIDE.md`, `DEPLOYMENT_GUIDE.md` 작성 완료 (실기기 모바일·Lighthouse·실GPU WebGPU 비교·외부 공개 URL 접속은 미검증 수동 확인 항목으로 명확히 구분).
+
+---
+
+### Final UI/UX & Brand Design Polish (완료)
+- **기준 커밋**: `87a83cb` (Phase 7 Release Candidate). 검색·대화·Agent·LLM 핵심 로직 무변경 유지.
+- **브랜드 & 디자인 시스템**:
+  - 독자 SVG 심볼 `src/components/Brand/BrandMark.tsx`, `public/favicon.svg`, `public/og-share.svg` 제작 및 전역 일관 적용(비공식 학생 공모전 프로젝트 명시).
+  - `src/index.css` 시맨틱 디자인 토큰 통일, `.h-dvh-safe` (`100dvh`), `animate-msg-in` (160ms), `prefers-reduced-motion` 지원.
+- **챗봇 입력 및 대화 UX**:
+  - `ChatComposer.tsx`: 자동 높이 조절 `<textarea>`(1~6줄), 한글 IME 조합 오전송 방지, `Enter`/`Shift+Enter`, 키보드 방향키 자동완성 탐색, 실제 요청 취소(`handleCancelSearch`) 연결.
+  - `ChatPage.tsx`: 환영 카피 개편, 아이콘 포함 역할별 Agent 체험 추천 카드, 플로팅 `"최신 답변으로 이동"` 버튼.
+  - `AgentResultPanel.tsx`: `22~24px` 강조 수치 + 4.5 만점 SVG 게이지 바, 체크리스트 진행률 바 및 `localStorage` 영속 저장.
+  - `Sidebar.tsx` + `useChatSessions.ts`: 대화 제목 검색, 고정/해제, 인라인 이름 변경, 날짜별 그룹화(`고정됨`/`오늘`/`이전`), 삭제 전 확인, 모바일 Drawer `Escape` 닫기.
+- **문서화**: `README.md` 전면 개편, `docs/DESIGN_SYSTEM.md`, `docs/UI_POLISH_REPORT.md` 작성 완료.

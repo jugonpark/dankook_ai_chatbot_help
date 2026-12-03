@@ -1,5 +1,15 @@
-import { useEffect, useRef } from 'react';
-import { ArrowUpRight, Sparkles } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUpRight,
+  BookOpen,
+  Briefcase,
+  Calculator,
+  CalendarCheck,
+  Gift,
+  GraduationCap,
+} from 'lucide-react';
+import { BrandMark } from '../components/Brand/BrandMark';
 import { AnswerCard } from '../components/Chat/AnswerCard';
 import { ChatComposer } from '../components/Chat/ChatComposer';
 import type { ActiveTab } from '../components/Layout/Sidebar';
@@ -24,47 +34,62 @@ interface ChatPageProps {
   onToggleFavorite: (id: string) => void;
   onChangeScope: (scope: AudienceScope) => void;
   onSend: (query: string, overrideScope?: AudienceScope) => void;
+  onCancel?: () => void;
   onOpenArticle: (article: Article) => void;
   onNavigateTab: (tab: ActiveTab) => void;
   onOpenSettings: () => void;
 }
 
-const ROLE_PROMPTS: Record<UserRole, Array<{ title: string; query: string }>> = {
+type PromptIconKind = 'rule' | 'calc' | 'benefit' | 'grad' | 'career' | 'admin';
+
+const PROMPT_ICONS: Record<PromptIconKind, typeof BookOpen> = {
+  rule: BookOpen,
+  calc: Calculator,
+  benefit: Gift,
+  grad: GraduationCap,
+  career: Briefcase,
+  admin: CalendarCheck,
+};
+
+const ROLE_PROMPTS: Record<
+  UserRole,
+  Array<{ title: string; query: string; icon: PromptIconKind }>
+> = {
   freshman: [
-    { title: '학기당 최대 수강학점', query: '한 학기에 최대 몇 학점까지 수강할 수 있나요?' },
-    { title: '결석 시 F 기준', query: '몇 번 결석하면 F를 받나요?' },
-    { title: '무료 오피스 혜택', query: 'Microsoft 365 무료 오피스 어떻게 설치하나요?' },
-    { title: '비교과 · 마일리지', query: '영웅스토리 비교과 프로그램과 마일리지는 뭔가요?' },
+    { title: '학기당 최대 수강학점', query: '한 학기에 최대 몇 학점까지 수강할 수 있나요?', icon: 'rule' },
+    { title: '결석 시 F 기준', query: '몇 번 결석하면 F를 받나요?', icon: 'admin' },
+    { title: '무료 학생 혜택 탐색', query: '학교에서 무료로 이용 가능한 학생 혜택 전부 정리해줘', icon: 'benefit' },
+    { title: '비교과 · 마일리지', query: '영웅스토리 비교과 프로그램과 마일리지는 뭔가요?', icon: 'career' },
   ],
   enrolled: [
-    { title: 'C+ 재수강 조건', query: 'C+ 과목도 재수강할 수 있나요?' },
-    { title: '학점포기(성적 삭제)', query: '성적이 좋지 않은 과목을 삭제할 수 있나요?' },
-    { title: '학사경고 · 제적 기준', query: '학사경고를 몇 번 받으면 제적되나요?' },
-    { title: '공결(유고결석) 신청', query: '아파서 결석했는데 공결은 며칠 안에 신청해야 하나요?' },
+    { title: '목표 평점 달성 계산', query: '현재 90학점에 평점 3.5인데 남은 30학점으로 목표 평점 3.8 가능할까?', icon: 'calc' },
+    { title: '재수강 vs 학점포기 비교', query: '현재 90학점 평점 3.5인데 C+ 6학점 재수강이랑 학점포기 효과 비교해줘', icon: 'rule' },
+    { title: '무료 학생 혜택 탐색', query: '학교에서 무료로 이용 가능한 학생 혜택 전부 정리해줘', icon: 'benefit' },
+    { title: '공결(유고결석) 신청', query: '아파서 결석했는데 공결은 며칠 안에 신청해야 하나요?', icon: 'admin' },
   ],
   returning: [
-    { title: '복학 신청 절차', query: '복학 신청은 어떻게 하나요?' },
-    { title: '휴학 기간 · 횟수', query: '학부생 일반휴학은 최대 몇 년 몇 회까지 가능한가요?' },
-    { title: '복학생 장학금 주의', query: '복학생 장학금 신청 시 주의할 점이 있나요?' },
-    { title: 'C+ 재수강 조건', query: 'C+ 과목도 재수강할 수 있나요?' },
+    { title: '복학 신청 절차', query: '복학 신청은 어떻게 하나요?', icon: 'admin' },
+    { title: '휴학 기간 · 횟수', query: '학부생 일반휴학은 최대 몇 년 몇 회까지 가능한가요?', icon: 'rule' },
+    { title: '장학금 후보 탐색', query: '받을 수 있는 교내 장학금 후보 추천해줘', icon: 'benefit' },
+    { title: 'C+ 재수강 조건', query: 'C+ 과목도 재수강할 수 있나요?', icon: 'calc' },
   ],
   graduating: [
-    { title: '졸업유예 신청 방법', query: '졸업을 미루려면 어떻게 해야 하나요?' },
-    { title: '학부 기본 졸업학점', query: '학부 졸업하려면 기본적으로 몇 학점을 취득해야 하나요?' },
-    { title: '최종학기 취업 공결', query: '최종학기 취업으로 인한 유고결석 출석인정 신청 기한은?' },
-    { title: '취업 지원 서비스', query: '대학일자리플러스센터 취업 지원 서비스 알려줘' },
+    { title: '졸업 · 취업 통합 계획', query: '졸업 준비랑 취업 준비 같이 하려고 하는데 계획 좀 세워줘', icon: 'grad' },
+    { title: '졸업유예 신청 방법', query: '졸업을 미루려면 어떻게 해야 하나요?', icon: 'admin' },
+    { title: '목표 평점 달성 계산', query: '현재 105학점에 평점 3.6인데 남은 25학점으로 목표 평점 3.8 가능할까?', icon: 'calc' },
+    { title: '취업 지원 서비스', query: '대학일자리플러스센터 취업 지원 서비스 알려줘', icon: 'career' },
   ],
   graduate: [
-    { title: '석사 이수학점 기준', query: '석사과정은 몇 학점을 이수해야 하나요?' },
-    { title: '대학원 휴학 횟수', query: '대학원생은 몇 학기까지 휴학할 수 있나요?' },
-    { title: '대학원 학기당 학점', query: '일반대학원생은 한 학기에 최대 몇 학점까지 취득할 수 있나요?' },
-    { title: '무료 MATLAB · SPSS', query: 'MATLAB이나 SPSS 통계 프로그램 무료로 쓸 수 있나요?' },
+    { title: '대학원 학위취득 계획', query: '일반대학원 석사 학위취득 준비 계획 정리해줘', icon: 'grad' },
+    { title: '대학원 휴학 횟수', query: '대학원생은 몇 학기까지 휴학할 수 있나요?', icon: 'admin' },
+    { title: '대학원 학기당 학점', query: '일반대학원생은 한 학기에 최대 몇 학점까지 취득할 수 있나요?', icon: 'rule' },
+    { title: '무료 MATLAB · SPSS', query: 'MATLAB이나 SPSS 통계 프로그램 무료로 쓸 수 있나요?', icon: 'benefit' },
   ],
   alumni: [
-    { title: '인터넷 증명발급', query: '인터넷 증명발급 비용과 방법이 어떻게 되나요?' },
-    { title: '졸업 후 SW 이용', query: '졸업생도 IT4U 소프트웨어(MS 365)를 쓸 수 있나요?' },
-    { title: '졸업생 취업 컨설팅', query: '졸업생도 대학일자리플러스센터 취업 상담을 받을 수 있나요?' },
-    { title: '졸업생 맞춤정보', query: '졸업생 맞춤정보는 어디서 확인하나요?' },
+    { title: '인터넷 증명발급', query: '인터넷 증명발급 비용과 방법이 어떻게 되나요?', icon: 'admin' },
+    { title: '졸업 후 SW 이용', query: '졸업생도 IT4U 소프트웨어(MS 365)를 쓸 수 있나요?', icon: 'benefit' },
+    { title: '졸업생 취업 컨설팅', query: '졸업생도 대학일자리플러스센터 취업 상담을 받을 수 있나요?', icon: 'career' },
+    { title: '졸업생 맞춤정보', query: '졸업생 맞춤정보는 어디서 확인하나요?', icon: 'grad' },
   ],
 };
 
@@ -81,6 +106,7 @@ export function ChatPage({
   onToggleFavorite,
   onChangeScope,
   onSend,
+  onCancel,
   onOpenArticle,
   onNavigateTab,
   onOpenSettings,
@@ -88,16 +114,25 @@ export function ChatPage({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const userScrolledUpRef = useRef(false);
+  const [showScrollBtn, setShowScrollBtn] = useState(false);
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    userScrolledUpRef.current = distanceFromBottom > 120;
+    const isUp = distanceFromBottom > 140;
+    userScrolledUpRef.current = isUp;
+    setShowScrollBtn(isUp);
+  };
+
+  const scrollToLatest = () => {
+    userScrolledUpRef.current = false;
+    setShowScrollBtn(false);
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   useEffect(() => {
-    // Only auto-scroll when user is near bottom (never force-scroll while reading earlier answers)
+    // Only auto-scroll when user is near bottom (protect reading position during generation)
     if (!userScrolledUpRef.current) {
       bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
@@ -108,18 +143,16 @@ export function ChatPage({
   if (!hasMessages) {
     /* ==================== CHATBOT-FIRST WELCOME SCREEN ==================== */
     return (
-      <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 sm:py-12">
-        <div className="w-full max-w-[760px] space-y-8">
-          {/* Clean Centered Greeting */}
+      <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8 sm:py-12">
+        <div className="w-full max-w-[760px] space-y-7">
+          {/* Clean Centered Brand Greeting */}
           <div className="flex flex-col items-center text-center">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#102e60] text-white shadow-xs">
-              <Sparkles className="h-6 w-6" />
-            </div>
-            <h1 className="text-[30px] leading-tight font-bold tracking-tight text-[#172033] sm:text-[36px]">
-              단국생활, 무엇이 궁금한가요?
+            <BrandMark size={52} className="mb-4 shadow-sm" />
+            <h1 className="text-[28px] leading-tight font-bold tracking-tight text-[var(--text-primary)] sm:text-[36px]">
+              당신의 단국생활을 더 쉽게.
             </h1>
-            <p className="mt-2.5 text-[16px] text-[#64748b]">
-              학칙부터 학교 혜택, 졸업까지 한 번에 물어보세요.
+            <p className="mt-2.5 text-[16px] text-[var(--text-secondary)]">
+              입학부터 졸업까지, 무엇이든 물어보세요.
             </p>
           </div>
 
@@ -133,41 +166,49 @@ export function ChatPage({
               articles={articles}
               lifeItems={lifeItems}
               onSubmit={(q) => onSend(q)}
+              onCancel={onCancel}
               onOpenSettings={onOpenSettings}
               variant="hero"
             />
-            <p className="text-center text-[13px] text-[#64748b]">
+            <p className="text-center text-[13px] text-[var(--text-secondary)]">
               {modelProgress.state === 'loading'
-                ? `AI 의미 검색을 준비하는 중입니다 (${modelProgress.progress}%) · 지금 바로 키워드 검색으로 질문할 수 있습니다.`
+                ? `의미 검색 준비 중 (${modelProgress.progress}%) · 지금 바로 키워드 검색으로 질문할 수 있어요.`
                 : modelProgress.state === 'error'
-                  ? '현재 키워드 검색 모드로 동작 중입니다. 질문하시면 관련 공식 조항을 찾아드립니다.'
-                  : '단국대학교 공식 학칙·시행세칙과 학교 안내를 바탕으로 브라우저에서 직접 검색합니다.'}
+                  ? '키워드 검색 모드로 동작 중이며 공식 학칙 조항을 바로 찾아드립니다.'
+                  : '공식 학칙·시행세칙과 학교 안내 기반 · 외부 전송 없이 기기 내 AI로 처리합니다.'}
             </p>
           </div>
 
           {/* 4 Role-Tailored Recommended Question Cards */}
           <div className="grid gap-3 sm:grid-cols-2">
-            {ROLE_PROMPTS[profile.role].map((item) => (
-              <button
-                key={item.query}
-                type="button"
-                disabled={!isReady}
-                onClick={() => onSend(item.query)}
-                className="group flex min-h-[76px] flex-col justify-between rounded-2xl border border-[#e2e8f0] bg-white p-4 text-left transition hover:border-[#2563eb] hover:bg-[#eef4ff]/40 disabled:opacity-50"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold text-[#102e60]">{item.title}</span>
-                  <ArrowUpRight className="h-4 w-4 text-[#94a3b8] transition group-hover:text-[#2563eb]" />
-                </div>
-                <p className="mt-1.5 text-[15px] leading-snug text-[#172033]">{item.query}</p>
-              </button>
-            ))}
+            {ROLE_PROMPTS[profile.role].map((item) => {
+              const Icon = PROMPT_ICONS[item.icon];
+              return (
+                <button
+                  key={item.query}
+                  type="button"
+                  disabled={!isReady}
+                  onClick={() => onSend(item.query)}
+                  className="group flex min-h-[82px] flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition duration-150 hover:border-[var(--accent)] hover:bg-[var(--accent-tint)]/50 active:scale-[0.99] disabled:opacity-50"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--primary)]">
+                      <Icon className="h-3.5 w-3.5 text-[var(--accent)]" />
+                      {item.title}
+                    </span>
+                    <ArrowUpRight className="h-4 w-4 text-[#94a3b8] transition group-hover:text-[var(--accent)]" />
+                  </div>
+                  <p className="mt-1.5 text-[14.5px] leading-snug text-[var(--text-primary)]">
+                    {item.query}
+                  </p>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Subtle Contest / Privacy Footer Note */}
+          {/* Clear Non-Official Student Project & Privacy Notice */}
           <p className="text-center text-[12px] text-[#94a3b8]">
-            2026 CTL Championship 학생공모전 프로젝트 · 로그인·개인정보 수집 없음 · 대화는 이
-            브라우저에만 저장됩니다.
+            단국대학교 공식 서비스가 아닌 2026 CTL Championship 학생 공모전 프로젝트입니다 · 로그인·개인정보 수집 없음
           </p>
         </div>
       </div>
@@ -176,29 +217,24 @@ export function ChatPage({
 
   /* ==================== ACTIVE CONVERSATION VIEW ==================== */
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div className="relative flex flex-1 flex-col overflow-hidden">
       {/* Scrollable Message Stream */}
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto px-4 py-6 sm:px-6"
       >
-        <div className="mx-auto max-w-[820px] space-y-8 pb-4">
+        <div className="mx-auto max-w-[820px] space-y-8 pb-6">
           {messages.map((msg) =>
             msg.role === 'user' ? (
-              <div key={msg.id} className="flex justify-end">
-                <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-[#102e60] px-4 py-3 text-[16px] leading-relaxed text-white sm:max-w-[75%]">
+              <div key={msg.id} className="animate-msg-in flex justify-end">
+                <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-[var(--primary)] px-4 py-3 text-[16px] leading-relaxed text-white sm:max-w-[75%]">
                   {msg.text}
                 </div>
               </div>
             ) : (
-              <div key={msg.id} className="flex items-start gap-3">
-                <div
-                  className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#102e60] text-white"
-                  aria-hidden="true"
-                >
-                  <Sparkles className="h-4 w-4" />
-                </div>
+              <div key={msg.id} className="animate-msg-in flex items-start gap-3">
+                <BrandMark size={32} className="mt-0.5 shrink-0" />
                 <div className="min-w-0 flex-1">
                   {msg.answer ? (
                     <AnswerCard
@@ -218,7 +254,9 @@ export function ChatPage({
                       onNavigateTab={onNavigateTab}
                     />
                   ) : (
-                    <p className="text-[16px] leading-[1.7] text-[#172033]">{msg.text}</p>
+                    <p className="text-[16px] leading-[1.7] text-[var(--text-primary)]">
+                      {msg.text}
+                    </p>
                   )}
                 </div>
               </div>
@@ -226,12 +264,10 @@ export function ChatPage({
           )}
 
           {isSearching && (
-            <div className="flex items-start gap-3" role="status" aria-live="polite">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#102e60] text-white">
-                <Sparkles className="h-4 w-4 animate-pulse" />
-              </div>
-              <div className="rounded-2xl border border-[#e2e8f0] bg-white px-4 py-3 text-[15px] text-[#64748b]">
-                공식 학칙과 학교 안내에서 근거를 검색하고 있습니다…
+            <div className="animate-msg-in flex items-start gap-3" role="status" aria-live="polite">
+              <BrandMark size={32} className="shrink-0 animate-pulse" />
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[15px] text-[var(--text-secondary)]">
+                공식 학칙과 학교 안내에서 근거를 확인하고 있습니다…
               </div>
             </div>
           )}
@@ -240,8 +276,22 @@ export function ChatPage({
         </div>
       </div>
 
+      {/* Floating Scroll-to-Latest Button (when user scrolled up) */}
+      {showScrollBtn && (
+        <div className="pointer-events-none absolute right-0 bottom-28 left-0 z-10 flex justify-center">
+          <button
+            type="button"
+            onClick={scrollToLatest}
+            className="pointer-events-auto inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--primary)] shadow-md transition hover:bg-[var(--accent-tint)]"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+            최신 답변으로 이동
+          </button>
+        </div>
+      )}
+
       {/* Sticky Bottom Composer */}
-      <div className="pb-safe shrink-0 border-t border-[#e2e8f0] bg-[#f5f7fa]/95 px-4 pt-3 backdrop-blur sm:px-6">
+      <div className="pb-safe shrink-0 border-t border-[var(--border)] bg-[var(--bg)]/95 px-4 pt-3 backdrop-blur sm:px-6">
         <div className="mx-auto max-w-[820px]">
           <ChatComposer
             isReady={isReady}
@@ -254,9 +304,10 @@ export function ChatPage({
               userScrolledUpRef.current = false;
               onSend(q);
             }}
+            onCancel={onCancel}
             onOpenSettings={onOpenSettings}
             variant="bottom"
-            placeholder="후속 질문이나 새로운 주제를 입력해 주세요 (이전 대화 맥락을 반영해 검색합니다)"
+            placeholder="후속 질문이나 새로운 주제를 입력해 주세요"
           />
         </div>
       </div>
