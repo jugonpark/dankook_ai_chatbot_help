@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# Build outputs
+dist/
+coverage/
+test-results/
+playwright-report/
+
+# Raw official regulation documents & intermediate extractions (copyright / redistribution safeguard)
+data/raw/
+data/extracted/
+
+# Local caches & env
+.env
+.env.local
+.cache/
+.DS_Store
+Thumbs.db

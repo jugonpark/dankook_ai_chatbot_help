@@ -1,0 +1,56 @@
+# PROGRESS — DKU Rule Finder 개발 진행 기록
+
+## 2026-12-03
+
+### Phase 0: 환경 점검 및 입력 문서 구조 분석 (완료)
+- Python 3.13.14, Node.js v24.18.0, npm 11.16.0, Git 2.55.0 확인.
+- `data/raw/` 공식 PDF 4종(171쪽, 중복 0건) 점검 완료 및 `PRD.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md` 작성.
+
+### Phase 1~4: 문서 추출, 구조화 파싱, 참조 그래프, 지식 DB 구축 및 검증 (완료)
+- `scripts/extract_documents.py`, `parse_articles.py`, `normalize_data.py`, `build_references.py`, `build_knowledge.py`, `validate_data.py` 구현 및 실행.
+- 파싱 중 발견한 실제 엣지 케이스 3건 수정: `<별표 1>` 꺾쇠 표기, `2-1-4` 부칙 내 `[별표]` 참조 오탐, `제19조(전부(과))` 중첩 괄호.
+- 결과: 총 314조(현행 285, 삭제 29), 400개 부칙, 53개 별표/별지, 55개 표, 1,135개 참조 간선, 405개 Article-aware 청크(기본 285 + 항 하위 120), 검수 요약 21건.
+- 검증: `validate_data.py` **PASSED (errors=0, warnings=0)**, `pytest tests/test_data_pipeline.py` **3/3 PASSED**.
+
+### Phase 5~6: 브라우저 AI 임베딩 및 하이브리드 검색 엔진 (완료)
+- `scripts/build_embeddings.mjs`로 `Xenova/multilingual-e5-small` (`dtype: q8`, 384d, L2-normalized) 사전 임베딩 생성 → `public/knowledge/embeddings.bin` (**607.5 KB**), `manifest.json` (`2026.09.30-de3e2673`).
+- `src/services/` (`lexicalSearch.ts`, `semanticSearch.ts`, `hybridSearch.ts`, `referenceSearch.ts`, `confidence.ts`, `responseBuilder.ts`, `embedding.ts`) 및 `src/workers/search.worker.ts` 구현.
+
+### Phase 7~9: 프론트엔드 UI, 자동 테스트 및 60문항 벤치마크 (완료)
+- React 19 + TypeScript + Tailwind CSS v4 + Lucide 기반 메인/챗봇/학칙 탐색/시스템 안내 UI 및 `ArticleModal` 구현.
+- 1차 벤치마크에서 발견된 한국어 조사 포함 일상어 확장, `학칙` vs `학칙시행세칙` 정확 매칭, 도메인 외 질문 임계값 보정 수행.
+- 최종 실측 결과:
+  - `vitest run`: **8 / 8 PASSED**
+  - 60문항 벤치마크 Hybrid RRF: **Top-1 85.19%**, **Top-3 96.30%**, **Recall@3 92.28%**, **MRR 0.9093**, **근거 없는 질문 거절률 100%**, **평균 지연 8.09ms**.
+  - `npm run build` (`tsc -b && vite build`): **PASSED**.
+
+### Phase 10: 배포 준비 및 문서화 (완료)
+- `.github/workflows/deploy.yml` 작성, 전체 기술 문서(`DATA_SCHEMA.md`, `DATA_QUALITY_REPORT.md`, `SEARCH_ENGINE.md`, `TEST_REPORT.md`, `DEPLOYMENT.md`, `MAINTENANCE.md`, `AI_USAGE_LOG.md`, `README.md`) 작성 완료.
+
+### 미완료 및 한계 사항 (투명하게 기록)
+1. **실제 학생 사용자 테스트 미수행**: 설문지 및 A/B 테스트 절차는 `docs/TEST_REPORT.md`에 준비했으나, 실제 재학생 참여 테스트는 아직 진행하지 못했습니다.
+2. **Playwright E2E 브라우저 자동화 테스트 미실행**: 단위·통합 테스트(Pytest 3/3, Vitest 15/15)와 프로덕션 빌드는 완료했으나, 실제 Chromium 헤드리스 E2E 테스트는 추후 실행 권장.
+3. **검수 요약 커버리지**: 285개 현행 조항 중 학생 빈출 21개 조항은 검수 요약(`verified`)을 제공하며, 나머지 264개 조항은 원문 발췌(`pending`) 중심으로 투명하게 안내합니다.
+4. **학칙 개정 전·후 1:1 Diff**: 현재는 2024~2026년 실제 부칙 48건의 개정 이력·시행일·적용례를 제공하며, 조문 단위 전·후 Diff는 과거 버전 원본 PDF 확보 시 확장 가능합니다.
+5. **실시간 공지사항/모집기간**: 최신성을 보장할 수 없는 학기별 변동 신청기간·실시간 공지는 임의로 생성하지 않고 공식 포털·일반공지 바로가기로 안내합니다.
+6. **GitHub 공개 저장소 배포**: 사용자의 GitHub 계정 권한 및 규정 전문 공개 범위 확인이 필요하므로 실제 원격 푸시는 사용자 승인 후 진행합니다.
+
+---
+
+### Phase 2: 단국대학교 통합 대학생활 지원 서비스 확장 (완료)
+- **확장 계획서**: `docs/PHASE2_PLAN.md` 작성.
+- **공식 대학생활 지식 DB 구축**: `scripts/build_life_knowledge.py`, `scripts/build_life_embeddings.mjs`
+  - `public/knowledge/life_items.json`: 23건 (학생 혜택 4, 교내 서비스 1, 학사행정 가이드 8, 졸업 안내 1, 장학금 2, 취업·진로 1, 비교과·마일리지 2, 공식 학사일정 4) — 모든 항목에 `source_url`, `collected_at`, `last_verified_at`, `expires_at`, `review_status` 기록.
+  - `public/knowledge/life_embeddings.bin`: 34.5 KB (`Xenova/multilingual-e5-small` `q8`).
+  - `public/knowledge/addenda_recent.json`: 실제 4개 규정 PDF에서 추출한 최근(2024~2026) 부칙 48건.
+- **P0 & P1 기능 구현**:
+  - 통합 자연어 검색 (`LifeSearchEngine` + `search.worker.ts` + `AnswerCard.tsx` 규정/안내 구분 출력)
+  - 사용자 맞춤 프로필 (`UserProfileBar` — 6개 이용자 유형 + 캠퍼스/학년/입학연도, `localStorage` 로컬 저장)
+  - 학교 혜택 & 교내 서비스 (`LifeCatalogPage`, 이용자격·비용·졸업 후 유지 여부·만료 경고·즐겨찾기)
+  - 졸업 준비 도우미 (`GraduationPage` — 졸업/수료/졸업유예/초과학기 비교 + 체크리스트 + 공식 졸업자가진단 링크)
+  - 학점 시뮬레이터 (`GpaSimulatorPage` + `gpaCalculator.ts` — P/F 분리, 목표평점, 학칙 `제7조` 재수강 A 상한·6학점 경고, `제7조의3` 학점포기 4학기·6학점·의치약/유예 제외)
+  - 학사행정 가이드 8종, 장학금, 취업·진로, 비교과·마일리지, 학사일정 D-Day & `.ics` 내보내기 (`CalendarPage`, `icsExport.ts`), 학칙 개정사항 (`RevisionsPage`).
+- **검증 결과**:
+  - Pytest **3/3 PASSED**, Vitest **15/15 PASSED** (Phase 1 8 + Phase 2 7), `npm run build` **PASSED**.
+  - 60문항 Phase 1 학칙 회귀 테스트 **0.00% 회귀** (Hybrid Top-1 85.19%, Top-3 96.30%, MRR 0.9093, 거절률 100%).
+  - `dist/assets/*.js` 외부 LLM API 엔드포인트 참조 **0건** 확인.

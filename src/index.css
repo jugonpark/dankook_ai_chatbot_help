@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --color-dku-navy: #0a2a5e;
+  --color-dku-blue: #14499b;
+  --color-dku-sky: #e8f1fb;
+  --color-dku-accent: #2563eb;
+}
+
+:root {
+  font-family:
+    'Pretendard Variable',
+    'Pretendard',
+    'Apple SD Gothic Neo',
+    'Malgun Gothic',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+
+body {
+  margin: 0;
+  word-break: keep-all;
+}
