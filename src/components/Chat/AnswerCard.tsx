@@ -50,28 +50,36 @@ function getContextualShortcuts(answer: StructuredAnswer): FeatureShortcut[] {
   };
 
   const primaryId = answer.primaryArticle?.id ?? '';
+  const topic = answer.conversationMeta?.topic;
   const q = answer.query;
 
-  if (primaryId === 'DKU-2-1-2-ARTICLE-7' || /재수강|씨플|c\+/i.test(q)) {
+  // Topic-first strict routing so unrelated tools (e.g. 증명서 발급 or 학점포기 on pure 재수강) never leak
+  if (topic === 'retake' || primaryId === 'DKU-2-1-2-ARTICLE-7') {
     add({
       label: '재수강 시뮬레이터 열기',
-      desc: '학칙 제7조(A 상한·6학점)를 반영해 평점 변화를 계산해 보세요',
-      tab: 'gpa',
-      icon: Calculator,
-    });
-  }
-  if (primaryId === 'DKU-2-1-2-ARTICLE-7-3' || /학점포기|과목.*삭제|성적.*삭제/.test(q)) {
-    add({
-      label: '학점포기 시뮬레이터 열기',
-      desc: '학칙 제7조의3(4학기·6학점·W 표기) 조건을 시뮬레이션하세요',
+      desc: '학칙 시행세칙 제7조(A 상한·6학점)를 반영해 평점 변화를 계산해 보세요',
       tab: 'gpa',
       icon: Calculator,
     });
   }
   if (
+    topic === 'credit_waiver' ||
+    primaryId === 'DKU-2-1-2-ARTICLE-7-3' ||
+    answer.secondaryArticles.some((a) => a.id === 'DKU-2-1-2-ARTICLE-7-3')
+  ) {
+    add({
+      label: '학점포기 시뮬레이터 열기',
+      desc: '학칙 시행세칙 제7조의3(4학기·6학점·W 표기) 조건을 시뮬레이션하세요',
+      tab: 'gpa',
+      icon: Calculator,
+    });
+  }
+  if (
+    topic === 'graduation' ||
+    topic === 'graduation_deferral' ||
+    topic === 'early_graduation' ||
     primaryId === 'DKU-2-1-1-ARTICLE-47' ||
-    primaryId === 'DKU-2-1-2-ARTICLE-53-2' ||
-    /졸업|유예|수료/.test(q)
+    primaryId === 'DKU-2-1-2-ARTICLE-53-2'
   ) {
     add({
       label: '졸업 준비 체크리스트 열기',
@@ -80,7 +88,14 @@ function getContextualShortcuts(answer: StructuredAnswer): FeatureShortcut[] {
       icon: GraduationCap,
     });
   }
-  if (/휴학|복학|전과|전부|다전공|공결|유고결석|증명서/.test(q)) {
+  if (
+    topic === 'leave_of_absence' ||
+    topic === 'return_to_school' ||
+    topic === 'transfer' ||
+    topic === 'multi_major' ||
+    topic === 'excused_absence' ||
+    topic === 'certificate'
+  ) {
     add({
       label: '학사행정 신청 가이드 보기',
       desc: '신청 절차, 필요 서류, 담당 부서 안내',
@@ -88,7 +103,7 @@ function getContextualShortcuts(answer: StructuredAnswer): FeatureShortcut[] {
       icon: ClipboardList,
     });
   }
-  if (answer.lifeItems?.some((h) => h.item.type === 'student_benefit') || /ms\s*365|오피스|matlab|spss|소프트웨어/i.test(q)) {
+  if (topic === 'student_benefit' || answer.lifeItems?.some((h) => h.item.type === 'student_benefit')) {
     add({
       label: '학교 혜택 전체 보기',
       desc: '무료 소프트웨어 및 IT4U 이용 자격 확인',
@@ -322,14 +337,22 @@ export function AnswerCard({
     );
   }
 
-  /* ==================== CASE 3: GROUNDED OFFICIAL REGULATION ANSWER ==================== */
+  /* ==================== CASE 3: UNIFIED GROUNDED OFFICIAL REGULATION ANSWER ==================== */
   const primary = answer.primaryArticle;
   const isBookmarked = favoriteIds.includes(primary.id);
-  const allCitedArticles: Article[] = [primary, ...answer.secondaryArticles.slice(0, 2)];
+  // Only show selected directly relevant evidence articles (already pruned by EvidenceSelector)
+  const allCitedArticles: Article[] = [primary, ...answer.secondaryArticles];
+  const usedLocalNatural = Boolean(
+    answer.localLLMMeta?.usedLocalLLM && answer.localLLMMeta.naturalExplanation
+  );
+  // Unified single lead answer (NEVER duplicate Local LLM explanation + Phase 4 coreAnswer!)
+  const unifiedLeadText = usedLocalNatural
+    ? answer.localLLMMeta!.naturalExplanation!
+    : answer.coreAnswer;
 
   return (
     <div className="space-y-5">
-      {/* 1. Core Answer (Clean 16px editorial prose, line-height 1.7) */}
+      {/* 1. Unified Core Answer (Single non-duplicated 16px editorial prose) */}
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
           <span className="rounded-md bg-[#102e60] px-2.5 py-0.5 font-semibold text-white">
@@ -338,7 +361,12 @@ export function AnswerCard({
           <span className="font-semibold text-[#102e60]">
             {primary.regulation_name} {primary.article_number} ({primary.article_title})
           </span>
-          {primary.review_status === 'verified' ? (
+          {usedLocalNatural ? (
+            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[12px] font-medium text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              로컬 AI 답변 · 근거 검증됨
+            </span>
+          ) : primary.review_status === 'verified' ? (
             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[12px] font-medium text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5" />
               검수 요약
@@ -350,19 +378,8 @@ export function AnswerCard({
           )}
         </div>
 
-        {answer.localLLMMeta?.usedLocalLLM && answer.localLLMMeta.naturalExplanation && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
-            <span className="mb-1 inline-block rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-              로컬 AI 자연어 설명 · 근거 검증 완료
-            </span>
-            <p className="text-[16px] leading-[1.7] text-[#172033]">
-              {answer.localLLMMeta.naturalExplanation}
-            </p>
-          </div>
-        )}
-
         <p className="text-[16px] leading-[1.7] font-medium text-[#172033]">
-          {answer.coreAnswer}
+          {unifiedLeadText}
           <sup className="ml-1 font-bold text-[#2563eb]">[1]</sup>
         </p>
 

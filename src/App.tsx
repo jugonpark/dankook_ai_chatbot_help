@@ -112,7 +112,15 @@ export default function App() {
       });
       if (requestTokenRef.current !== myToken) return;
 
-      const finalAnswer = await enhanceAnswer(query, phase4Answer, allArticleIds);
+      const recentUserQueries = currentMessages
+        .filter((m) => m.role === 'user')
+        .map((m) => m.text);
+      const finalAnswer = await enhanceAnswer(
+        query,
+        phase4Answer,
+        allArticleIds,
+        recentUserQueries
+      );
       if (requestTokenRef.current !== myToken) return;
 
       if (finalAnswer.primaryArticle) {

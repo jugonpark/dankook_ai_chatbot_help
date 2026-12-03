@@ -129,6 +129,7 @@ export function matchComparisonSpec(
 }
 
 export function buildGreetingAnswer(query: string, scope: AudienceScope): StructuredAnswer {
+  const isBotIntro = /어떤\s*챗봇|누구|무슨\s*(?:챗봇|AI|서비스)|뭐\s*하는/.test(query);
   return {
     query,
     scope,
@@ -136,8 +137,9 @@ export function buildGreetingAnswer(query: string, scope: AudienceScope): Struct
     confidence: 'high',
     latencyMs: 1,
     isGrounded: true,
-    coreAnswer:
-      '안녕하세요! 단국學칙 AI입니다. 단국대학교 공식 학칙·시행세칙과 학교 혜택, 졸업 준비, 학사행정 절차를 이전 대화 맥락에 맞춰 안내해 드립니다. 궁금한 내용을 편하게 질문해 주세요.',
+    coreAnswer: isBotIntro
+      ? '단국대학교 공식 학칙·시행세칙과 학교 혜택, 졸업 준비, 학사행정 절차를 근거 조항과 함께 안내해 드리는 단국學칙 AI예요. 궁금한 내용을 편하게 물어보세요.'
+      : '안녕하세요! 단국學칙 AI예요. 학칙부터 학교 혜택, 졸업 준비까지 궁금한 점을 편하게 물어보세요.',
     audienceLabel: '대화 안내',
     needsScopeClarification: false,
     conditions: [],
@@ -153,7 +155,6 @@ export function buildGreetingAnswer(query: string, scope: AudienceScope): Struct
       'C+ 과목도 재수강할 수 있나요?',
       '학점포기 조건이 어떻게 되나요?',
       '졸업을 미루려면 어떻게 해야 하나요?',
-      '석사과정은 몇 학점을 이수해야 하나요?',
     ],
     officialSourceUrl: OFFICIAL_URL,
     hits: [],
@@ -339,6 +340,18 @@ export function tailorFollowUpCoreAnswer(
   }
 
   const art = baseAnswer.primaryArticle;
+
+  // Direct A+ grade cap question while discussing retake ("A+ 받을 수 있어?")
+  if (
+    art.id === 'DKU-2-1-2-ARTICLE-7' &&
+    (entities.courseGrade === 'A+' || /a\+/i.test(baseAnswer.query))
+  ) {
+    return {
+      ...baseAnswer,
+      coreAnswer:
+        '아니요, 학칙 시행세칙 제7조 제3항에 따라 재수강 성적은 최대 A(4.0) 이하로만 평가돼요. 재수강 시 기존 취득 성적은 삭제되고 성적표에 A(Again)로 표기됩니다.',
+    };
+  }
 
   // Exception / Eligibility focus (e.g., "졸업유예 중에도 돼?", "의대생도 가능해?")
   if (intent === 'exception' || intent === 'eligibility') {

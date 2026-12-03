@@ -5,9 +5,11 @@ import type {
   ExtractedEntities,
 } from '../../types/conversation';
 
-const GREETING_RE = /^(?:안녕(?:하세요|하십니까)?|하이|헬로|반가워(?:요)?|반갑습니다|hello|hi)[!?.~\s]*$/i;
+const GREETING_RE =
+  /^(?:안녕(?:하세요|하십니까)?|하이|헬로|반가워(?:요)?|반갑습니다|hello|hi)[!?.~\s]*$|^(?:너(?:는|는\s*뭐야)?|당신(?:은)?|넌)\s*(?:어떤\s*챗봇|누구|무슨\s*(?:챗봇|AI|서비스)|뭐\s*하는)/i;
 const GRATITUDE_RE = /^(?:고마워(?:요)?|고맙습니다|감사해(?:요)?|감사합니다|땡큐|덕분에|수고하세요|잘\s*알겠(?:어|어요|습니다)|알겠(?:어|어요|습니다)|오케이|ok)[!?.~\s]*$/i;
-const SOURCE_RE = /(?:원문|조항\s*(?:번호|보여|알려)|근거\s*(?:조항|규정|보여)|몇\s*조(?:야|인가요|에\s*있)|출처\s*(?:알려|보여)|방금\s*(?:거|답변).*출처)/;
+const SOURCE_RE =
+  /(?:원문|조항\s*(?:번호|보여|알려)|근거\s*(?:조항|규정|보여)|근거(?:가)?\s*어디|어디에\s*나와|몇\s*조(?:야|인가요|에\s*있)|출처\s*(?:알려|보여)|방금\s*(?:거|답변).*출처)/;
 const COMPARISON_RE = /(?:차이|비교|다른\s*점|뭐가\s*달라|구분|(?:이랑|랑|하고|와|과)\s*.*\s*(?:차이|비교|달라))/;
 const CALCULATION_RE = /(?:평점.*(?:계산|어떻게\s*돼|얼마|되려면|몇\s*점\s*받)|(?:학점).*(?:평점).*(?:받으면|되려면)|목표\s*평점)/;
 const CORRECTION_RE = /^(?:아니|아\s*아니|말고|정정|바꿔서|대신|아뇨|그게\s*아니라)/;
@@ -55,11 +57,15 @@ export function classifyIntent(
   // 4. Source / citation request referring to previous answer or explicit article
   if (SOURCE_RE.test(q)) return 'source_request';
 
-  // 5. Two-system comparison
+  // 5. Two-system comparison (explicit topics OR contextual "두 제도의 차이" when previousTopic & activeTopic exist)
   if (
     COMPARISON_RE.test(q) &&
     (mentionedTopics.length >= 2 ||
-      /졸업.*수료|수료.*졸업|휴학.*유예|재수강.*포기|석사.*박사|석사.*통합/.test(q))
+      /졸업.*수료|수료.*졸업|휴학.*유예|재수강.*포기|석사.*박사|석사.*통합/.test(q) ||
+      (/두\s*(?:제도|개|가지)|둘\s*(?:의|다)?\s*차이/.test(q) &&
+        state.previousTopic !== null &&
+        state.activeTopic !== null &&
+        state.previousTopic !== state.activeTopic))
   ) {
     return 'comparison';
   }

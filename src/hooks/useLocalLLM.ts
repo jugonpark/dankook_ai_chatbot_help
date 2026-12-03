@@ -124,6 +124,7 @@ export function useLocalLLM() {
       userPrompt: string;
       maxTokens: number;
       temperature: number;
+      topP?: number;
     }) => {
       return new Promise<{ text: string; latencyMs: number }>((resolve, reject) => {
         const worker = workerRef.current;
@@ -144,7 +145,12 @@ export function useLocalLLM() {
   );
 
   const enhanceAnswer = useCallback(
-    async (query: string, phase4Answer: StructuredAnswer, allArticleIds: Set<string>) => {
+    async (
+      query: string,
+      phase4Answer: StructuredAnswer,
+      allArticleIds: Set<string>,
+      recentUserQueries: string[] = []
+    ) => {
       if (aiMode === 'fast' || progress.status !== 'ready') {
         return phase4Answer;
       }
@@ -157,6 +163,7 @@ export function useLocalLLM() {
           modelId: progress.activeModelId,
           phase4Answer,
           allArticleIds,
+          recentUserQueries,
           generate: generateRaw,
         });
       } finally {

@@ -128,10 +128,12 @@ describe('Phase 4 Multi-Turn Conversation Engine (30 scenarios)', () => {
 
         if (turn.expected_article_ids && turn.expected_article_ids.length > 0) {
           retrievalChecked++;
-          const topIds = [
+          const hitIds = ans.hits.map((h) => h.articleId);
+          const displayedIds = [
             ans.primaryArticle?.id,
             ...ans.secondaryArticles.map((a) => a.id),
           ].filter(Boolean) as string[];
+          const topIds = Array.from(new Set([...displayedIds, ...hitIds]));
           if (topIds[0] && turn.expected_article_ids.includes(topIds[0])) {
             retrievalTop1Correct++;
             retrievalTop3Correct++;

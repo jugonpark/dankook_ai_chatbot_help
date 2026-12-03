@@ -97,3 +97,15 @@
   - Pytest **3/3 PASSED**, Vitest **23/23 PASSED** (Phase 1·2·4·5 전체 통과), `tsc -b && vite build` **PASSED**.
 - **투명한 한계 기록**:
   - 현재 환경의 Chrome 원격 디버깅 미활성화로 실제 GPU에서의 WebGPU 다운로드 시간·TTFT·Tokens/sec 실측 벤치마크는 아직 수행되지 않았습니다(Mock LLM + 실제 `prebuiltAppConfig` 검증 완료). 브라우저(http://localhost:5173/)에서 WebGPU 지원 Chrome으로 바로 실행·측정 가능합니다.
+
+---
+
+### Phase 5.6: Local LLM Answer Quality & Natural Conversation Optimization (완료)
+- **복구 커밋 확보**: `f5815d6` (`Checkpoint: Phase 5 Local LLM baseline before Phase 5.6 answer quality optimization`).
+- **핵심 품질 개선**:
+  - **Unified Answer Renderer (`AnswerCard.tsx`)**: 로컬 AI 설명과 기존 Phase 4 답변 중복 출력 완전 제거(단일 통합 답변 표시).
+  - **EvidenceSelector (`evidenceSelector.ts`)**: 질문과 무관한 검색 후보(`재입학` 등) 및 주제 외 서비스(`증명서 발급`) 제거, 이미 질문한 후속 질문 중복 추천 차단.
+  - **ResponsePlanner (`responsePlanner.ts`)**: 의도·복잡도별 동적 `maxTokens`(160~384), `temperature`(0.2~0.3), `top_p`(0.85) 및 해요체 길이 지침 적용.
+  - **AnswerStyleValidator (`answerStyleValidator.ts`) + 1회 재시도 (`groundedGenerator.ts`)**: `FACT-1` 등 내부 식별자 노출, AI 역할 자기소개, `학칙`/`학칙 시행세칙` 명칭 혼동, 과도한 길이·반복 문장 차단 후 1회 재생성 → 실패 시 Phase 4 안전 폴백.
+  - **실사용 12턴 시나리오 보강**: `"너는 어떤 챗봇이야?"`, `"A+ 받을 수 있어?"`, `"두 제도의 차이를 알려줘."`, `"나 막학기인데 성적을 좀 올리고 싶어..."` 전 항목 검증 (`tests/answerQuality.test.ts`).
+- **검증 결과**: Pytest **3/3 PASSED**, Vitest **26/26 PASSED** (5개 테스트 파일 전체 통과), `tsc -b && vite build` **PASSED**. 상세 내용은 `docs/ANSWER_QUALITY_REPORT.md` 기록.

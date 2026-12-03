@@ -15,6 +15,7 @@ export type LLMWorkerRequest =
       userPrompt: string;
       maxTokens: number;
       temperature: number;
+      topP?: number;
     };
 
 export type LLMWorkerResponse =
@@ -140,7 +141,8 @@ async function handleGenerate(
   systemPrompt: string,
   userPrompt: string,
   maxTokens: number,
-  temperature: number
+  temperature: number,
+  topP?: number
 ): Promise<void> {
   if (!engine || !loadedModelId) {
     post({ type: 'GENERATE_ERROR', requestId, error: '로컬 AI 모델이 로드되지 않았습니다.' });
@@ -157,6 +159,7 @@ async function handleGenerate(
         { role: 'user', content: userPrompt },
       ],
       temperature,
+      top_p: topP ?? 0.85,
       max_tokens: maxTokens,
       // Explicitly disable Qwen3/3.5 thinking tokens to prevent runaway reasoning latency
       extra_body: { enable_thinking: false },
@@ -243,7 +246,8 @@ self.onmessage = (event: MessageEvent<LLMWorkerRequest>) => {
       msg.systemPrompt,
       msg.userPrompt,
       msg.maxTokens,
-      msg.temperature
+      msg.temperature,
+      msg.topP
     );
   }
 };
