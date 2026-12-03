@@ -20,10 +20,22 @@ import type {
 } from '../types/regulation';
 import { BrowserEmbeddingService } from '../services/embedding';
 import { ConversationEngine } from '../services/conversation/conversationEngine';
+import { createInitialDialogueState } from '../services/conversation/dialogueState';
+import { extractEntities } from '../services/conversation/entityExtractor';
+import { resolveTopic } from '../services/conversation/topicTracker';
 import { fuseHybridResults } from '../services/hybridSearch';
 import { LexicalSearchEngine } from '../services/lexicalSearch';
 import { LifeSearchEngine } from '../services/lifeSearch';
 import { buildStructuredResponse } from '../services/responseBuilder';
+import {
+  RegulationKnowledgeGraph,
+  type RegulationKnowledgeGraphData,
+} from '../services/retrieval/knowledgeGraph';
+import {
+  buildMultiQueryPlan,
+  fuseMultiQueryRankings,
+} from '../services/retrieval/multiQuery';
+import { rerankCandidates } from '../services/retrieval/reranker';
 import { SemanticSearchEngine } from '../services/semanticSearch';
 
 export type WorkerRequest =
@@ -62,6 +74,7 @@ let tableMap = new Map<string, TableRecord>();
 let lexicalEngine: LexicalSearchEngine | null = null;
 let semanticEngine: SemanticSearchEngine | null = null;
 let lifeEngine: LifeSearchEngine | null = null;
+let knowledgeGraph: RegulationKnowledgeGraph | null = null;
 let conversationEngine: ConversationEngine | null = null;
 const embeddingService = new BrowserEmbeddingService();
 const queryEmbeddingCache = new Map<string, Float32Array>();
@@ -116,7 +129,7 @@ async function handleInit(baseUrl: string, autoLoadModel = true) {
     const cleanBase = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
     const kbBase = `${cleanBase}knowledge/`;
 
-    const [manifestData, regulations, articles, tables, lifeItems, recentAddenda] =
+    const [manifestData, regulations, articles, tables, lifeItems, recentAddenda, kgData] =
       await Promise.all([
         fetchJson<Manifest>(`${kbBase}manifest.json`),
         fetchJson<Regulation[]>(`${kbBase}regulations.json`),
@@ -124,12 +137,14 @@ async function handleInit(baseUrl: string, autoLoadModel = true) {
         fetchJson<TableRecord[]>(`${kbBase}tables.json`),
         fetchJsonOptional<LifeItem[]>(`${kbBase}life_items.json`, []),
         fetchJsonOptional<AddendumRecord[]>(`${kbBase}addenda_recent.json`, []),
+        fetchJsonOptional<RegulationKnowledgeGraphData | null>(`${kbBase}knowledge_graph.json`, null),
       ]);
 
     manifest = manifestData;
     articleMap = new Map(articles.map((a) => [a.id, a]));
     tableMap = new Map(tables.map((t) => [t.id, t]));
     lexicalEngine = new LexicalSearchEngine(articles);
+    knowledgeGraph = kgData ? new RegulationKnowledgeGraph(kgData) : null;
     conversationEngine = new ConversationEngine(articleMap);
 
     // Load precomputed regulation vectors
@@ -190,6 +205,24 @@ async function handleInit(baseUrl: string, autoLoadModel = true) {
   }
 }
 
+async function getCachedQueryVector(text: string): Promise<Float32Array | null> {
+  if (!semanticEngine || !embeddingService.isReady() || !manifest) return null;
+  const cacheKey = text.trim().toLowerCase();
+  const cached = queryEmbeddingCache.get(cacheKey);
+  if (cached) return cached;
+  try {
+    const vec = await embeddingService.embedQuery(text, manifest.embedding.query_prefix);
+    if (queryEmbeddingCache.size > 150) {
+      const firstKey = queryEmbeddingCache.keys().next().value;
+      if (firstKey) queryEmbeddingCache.delete(firstKey);
+    }
+    queryEmbeddingCache.set(cacheKey, vec);
+    return vec;
+  } catch {
+    return null;
+  }
+}
+
 async function executeHybridRetrieval(
   query: string,
   scope: AudienceScope,
@@ -200,36 +233,60 @@ async function executeHybridRetrieval(
     throw new Error('검색 인덱스가 아직 준비되지 않았습니다.');
   }
 
-  const lexicalHits = lexicalEngine.search(query, scope, 20);
-  let mode: SearchMode = 'lexical-only';
-  let finalHits = fuseHybridResults(lexicalHits, [], { topK: 8 });
-  let qVec: Float32Array | null = null;
+  const qVec = await getCachedQueryVector(query);
+  const mode: SearchMode = qVec && semanticEngine ? 'hybrid' : 'lexical-only';
 
-  if (semanticEngine && embeddingService.isReady() && manifest) {
-    try {
-      const cacheKey = query.trim().toLowerCase();
-      const cached = queryEmbeddingCache.get(cacheKey);
-      if (cached) {
-        qVec = cached;
-      } else {
-        qVec = await embeddingService.embedQuery(query, manifest.embedding.query_prefix);
-        if (queryEmbeddingCache.size > 100) {
-          const firstKey = queryEmbeddingCache.keys().next().value;
-          if (firstKey) queryEmbeddingCache.delete(firstKey);
-        }
-        queryEmbeddingCache.set(cacheKey, qVec);
-      }
-      const semanticHits = semanticEngine.search(qVec, scope, 20);
-      finalHits = fuseHybridResults(lexicalHits, semanticHits, { topK: 8 });
-      mode = 'hybrid';
-    } catch {
-      mode = 'lexical-only';
-      qVec = null;
-    }
+  const entities = extractEntities(query);
+  const topicRes = resolveTopic(
+    query,
+    createInitialDialogueState('worker-tmp', { studentType: scope }),
+    entities
+  );
+
+  // 1. Multi-Query Retrieval (reusing Lexical + Semantic engines)
+  const mqPlan = buildMultiQueryPlan({
+    query,
+    scope,
+    activeTopic: topicRes.activeTopic,
+    maxQueries: 3,
+  });
+
+  const rankedLists = [];
+  for (const sub of mqPlan.queries) {
+    const lexHits = lexicalEngine.search(sub.text, scope, 20);
+    const subVec = sub.kind === 'original' ? qVec : await getCachedQueryVector(sub.text);
+    const semHits = subVec && semanticEngine ? semanticEngine.search(subVec, scope, 15) : [];
+    rankedLists.push({
+      hits: fuseHybridResults(lexHits, semHits, { topK: 15 }),
+      weight: sub.weight,
+    });
+  }
+
+  let finalHits =
+    rankedLists.length > 1
+      ? fuseMultiQueryRankings(rankedLists, { topK: 15 })
+      : rankedLists[0]?.hits ?? [];
+
+  // 2. Context-Aware Reranking
+  finalHits = rerankCandidates(finalHits, articleMap, {
+    query,
+    scope,
+    activeTopic: topicRes.activeTopic,
+    topK: 15,
+  });
+
+  // 3. Bounded Regulation Knowledge Graph Expansion (depth=1, official edges, preserves Top-3)
+  if (knowledgeGraph) {
+    finalHits = knowledgeGraph.expandCandidates(finalHits, articleMap, {
+      scope,
+      maxDepth: 1,
+      maxAddedCandidates: 2,
+      seedCount: 2,
+    });
   }
 
   const matchedLifeItems = lifeEngine
-    ? lifeEngine.search(query, qVec, { role: options.role, campus: options.campus, topK: 4 })
+    ? lifeEngine.search(query, qVec, { role: options.role, campus: options.campus, topK: 5 })
     : [];
 
   const latencyMs = Math.max(1, Math.round(performance.now() - t0));
@@ -237,7 +294,7 @@ async function executeHybridRetrieval(
     query,
     scope,
     mode,
-    hits: finalHits,
+    hits: finalHits.slice(0, 10),
     latencyMs,
     articleMap,
     tableMap,

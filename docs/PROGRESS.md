@@ -127,3 +127,24 @@
   - `AI 설정 → 상세 기술 정보 → 실제 모델 비교 평가 실행 (100문항)`에서 **빠른 대화 / Qwen3.5-0.8B / Qwen3.5-2B**를 동일 질문셋(10/20/100문항)으로 직접 실행하고 실제 LLM 호출 여부·답변 유형·검증 결과·폴백 사유·응답시간을 JSON으로 내보낼 수 있음.
 - **회귀 테스트 & 빌드**: Pytest **3/3 PASSED**, Vitest **28/28 PASSED** (6개 테스트 파일, 기존 테스트 완화 0건), `tsc -b && vite build` **PASSED**, `dist/assets/*.js` 외부 LLM API 엔드포인트 **0건**.
 - **문서화**: `docs/GENERALIZATION_TEST_REPORT.md` (100문항 실측, 12건 실패 원인 분석, 모델 비교 프레임워크, Phase 6 Agent Tool Registry & Bounded Planner 설계 포함).
+
+---
+
+### Phase 5.8: Retrieval Intelligence & Search Accuracy Optimization (완료)
+- **복구 커밋 확보**: `e3e0923` (`Checkpoint: Phase 5.7 generalization verification complete before Phase 5.8`).
+- **핵심 검색 모듈 구현**:
+  - `src/services/retrieval/multiQuery.ts`: 조항 번호/단순 질문 확장 생략, 최대 3개 질의(원본 + 공식 용어 변환 + 주제 보강) 생성 및 가중 RRF 중복 제거 통합.
+  - `src/services/retrieval/reranker.ts`: `[0, 1]` 정규화 기반 Context-Aware Reranker (Hybrid/MQ 순위, Semantic, BM25, 제목 일치율, 키워드 밀도, 예외 대상 일치, 주제 일치, `exactMatch` 보호).
+  - `scripts/build_knowledge_graph.py` → `public/knowledge/knowledge_graph.json` (673노드 / 1,474엣지, 공식 1,348 / 의미 126) + `src/services/retrieval/knowledgeGraph.ts` (depth=1, 사이클 차단, 공식 엣지 전용, Top-3 보호).
+  - `src/workers/search.worker.ts`에 `Multi-Query → Reranker → Bounded KG` 통합, `lexicalSearch.ts` 복합어 과잉 확장 버그 수정, `evidenceSelector.ts` Semantic 생활정보(`>= 0.86`) 보존.
+- **A–G Ablation Study 실측 (`tests/retrievalAblation.test.ts`, 로컬 ONNX `Xenova/multilingual-e5-small`, 개발·회귀 100문항)**:
+  - Lexical(`A`): Top-1 79% / Top-3 88% (학칙 Top-1 75.34%)
+  - Hybrid(`C`): Top-1 87% / Top-3 95% (학칙 Top-1 83.56%)
+  - Hybrid + MQ(`D`): Top-1 92% / Top-3 98% (학칙 Top-1 90.41%)
+  - Hybrid + Rerank(`E`): Top-1 90% / Top-3 96% (학칙 Top-1 87.67%)
+  - Hybrid + MQ + Rerank(`F`): Top-1 **95%** / Top-3 **98%** (학칙 Top-1 **94.52%**, Top-3 **98.63%**, MRR **0.9680**)
+  - F + Bounded KG(`G`): Top-1 **95%** / Top-3 **98%** (학칙 Top-1 **94.52%**, Top-3 **98.63%**, 생활정보 **94.12%**, 범위 외 거절 **100%**, 평균 **1.08ms**)
+- **최종 블라인드 평가 (`tests/finalBlindBenchmark.test.ts`, 신규 52문항, 알고리즘 동결 후 단 1회 실행)**:
+  - 전체 Top-1 **90.38%**, 전체 Top-3 **100.00%** (미적중 0건), 학칙 Top-1 **87.80%**, 학칙 Top-3 **100.00%**, MRR **0.9350**, 생활정보 **100%**, 복합 질문 필수근거 **100%**, 범위 외 거절 **100%**, 평균 **7.86ms** (P95 **19.64ms**, ONNX 임베딩 포함).
+- **전체 회귀 테스트 & 빌드**: Pytest **3/3 PASSED**, Vitest **8개 파일 / 30/30 PASSED**, `tsc -b && vite build` **PASS**, 외부 LLM API 엔드포인트 **0건**.
+- **문서화**: `docs/RETRIEVAL_OPTIMIZATION_REPORT.md`, `docs/KNOWLEDGE_GRAPH_SCHEMA.md`, `docs/SEARCH_BENCHMARK_REPORT.md`.

@@ -140,14 +140,14 @@ export function selectEvidenceForAnswer(params: {
   const allowedLifeTypes = activeTopic ? TOPIC_ALLOWED_LIFE_TYPES[activeTopic] : undefined;
   const queryLower = answer.query.toLowerCase();
   const filteredLifeItems = (answer.lifeItems ?? [])
-    .filter(({ item, lexicalScore }) => {
+    .filter(({ item, lexicalScore, semanticScore }) => {
       if (preserveMultiQuestionSecondary) {
         return true;
       }
       const directKeywordHit =
         item.keywords.some((k) => queryLower.includes(k.toLowerCase())) ||
         item.synonyms.some((s) => queryLower.includes(s.toLowerCase()));
-      if (lexicalScore >= 6.0 && directKeywordHit) {
+      if ((lexicalScore >= 6.0 && directKeywordHit) || semanticScore >= 0.86) {
         return true;
       }
       if (allowedLifeTypes !== undefined) {
