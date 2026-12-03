@@ -109,3 +109,21 @@
   - **AnswerStyleValidator (`answerStyleValidator.ts`) + 1회 재시도 (`groundedGenerator.ts`)**: `FACT-1` 등 내부 식별자 노출, AI 역할 자기소개, `학칙`/`학칙 시행세칙` 명칭 혼동, 과도한 길이·반복 문장 차단 후 1회 재생성 → 실패 시 Phase 4 안전 폴백.
   - **실사용 12턴 시나리오 보강**: `"너는 어떤 챗봇이야?"`, `"A+ 받을 수 있어?"`, `"두 제도의 차이를 알려줘."`, `"나 막학기인데 성적을 좀 올리고 싶어..."` 전 항목 검증 (`tests/answerQuality.test.ts`).
 - **검증 결과**: Pytest **3/3 PASSED**, Vitest **26/26 PASSED** (5개 테스트 파일 전체 통과), `tsc -b && vite build` **PASSED**. 상세 내용은 `docs/ANSWER_QUALITY_REPORT.md` 기록.
+
+---
+
+### Phase 5.7: 챗봇 범용성 및 실제 AI 추론 검증 (완료)
+- **복구 커밋 확보**: `c4605ed` (`Checkpoint: Phase 5.6 answer quality optimization complete before Phase 5.7`).
+- **독립 평가 데이터셋 100문항 구축 (`data/evaluation/generalization_100_queries.json`, `public/knowledge/eval_generalization_100.json`)**:
+  - 기존 Phase 1(60문항)·Phase 4(30시나리오)와 0건 중복. 학부 학칙(20), 졸업(10), 휴학·행정(10), 혜택·장학·취업·비교과(10), 대학원(10), 줄임말·오타·비문(10), 복합 질문(10), 잘못된 전제(10), 범위 외 질문(10).
+- **하드코딩 없는 구조적 개선**:
+  - `src/services/conversation/queryDecomposer.ts`: 한국어 구문 경계 기반 범용 복합 질문 분해기 구현 및 `ConversationEngine` 병렬 검색·결과 병합(`① / ②`) 통합.
+  - `intentClassifier.ts`: `OUT_OF_SCOPE_RE` 오탐(`포털 메뉴` vs `학식/식당 메뉴`) 및 미탐(주차·축제·편의점·영업시간) 구조 개선.
+  - `evidenceSelector.ts`: `LifeSearchHit.lexicalScore >= 6.0` + 직접 키워드/동의어 일치 시 학칙 토픽에 의해 생활정보가 삭제되는 버그 수정 및 복합 질문 2차 근거 보존(`preserveMultiQuestionSecondary`).
+  - `lexicalSearch.ts`: 한국어 경음(`씨쁠`), ㄷ-불규칙 활용(`다시 들`), 구어 명사화(`짤림`) 일반화 반영.
+- **100문항 자동 벤치마크 실측 결과 (`data/reports/generalization_evaluation_report.json`)**:
+  - 전체 Top-1 **76.00%** / Top-3 **88.00%**, 학칙 Top-3 **87.67%**, 대학생활 Top-3 **82.35%**, 복합 질문 2개 근거 동시 확보 **90.00%**, 잘못된 전제 근거 확보 **100.00%**, 범위 외 거절 **100.00%**, 평균 응답 **1.51ms**.
+- **실제 브라우저 WebGPU 비교 평가 도구 구현 (`BrowserEvalLabModal.tsx`)**:
+  - `AI 설정 → 상세 기술 정보 → 실제 모델 비교 평가 실행 (100문항)`에서 **빠른 대화 / Qwen3.5-0.8B / Qwen3.5-2B**를 동일 질문셋(10/20/100문항)으로 직접 실행하고 실제 LLM 호출 여부·답변 유형·검증 결과·폴백 사유·응답시간을 JSON으로 내보낼 수 있음.
+- **회귀 테스트 & 빌드**: Pytest **3/3 PASSED**, Vitest **28/28 PASSED** (6개 테스트 파일, 기존 테스트 완화 0건), `tsc -b && vite build` **PASSED**, `dist/assets/*.js` 외부 LLM API 엔드포인트 **0건**.
+- **문서화**: `docs/GENERALIZATION_TEST_REPORT.md` (100문항 실측, 12건 실패 원인 분석, 모델 비교 프레임워크, Phase 6 Agent Tool Registry & Bounded Planner 설계 포함).

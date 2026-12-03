@@ -10,6 +10,7 @@ import { decideDialoguePolicy } from './dialoguePolicy';
 import { ConversationMemoryStore } from './dialogueState';
 import { extractEntities } from './entityExtractor';
 import { classifyIntent } from './intentClassifier';
+import { decomposeMultiQuestion } from './queryDecomposer';
 import { rewriteContextualQuery } from './queryRewriter';
 import {
   buildClarificationAnswer,
@@ -161,6 +162,7 @@ export class ConversationEngine {
     let answer: StructuredAnswer;
     let nextPending = state.pendingClarification;
     let quickReplies: string[] | undefined;
+    let usedMultiQuestion = false;
 
     if (policyAction === 'GREET') {
       answer = buildGreetingAnswer(query, effectiveScope);
@@ -219,13 +221,95 @@ export class ConversationEngine {
       nextPending = null;
     } else {
       // SEARCH_RETRIEVAL or FOLLOW_UP_CONTEXT -> delegate to Hybrid Search Engine
-      const rawAnswer = await retrieve(rewrite.rewrittenQuery, effectiveScope, {
-        role: input.role,
-        campus: entities.campus ?? input.campus,
-      });
-
       const isFollowUpTurn =
         policyAction === 'FOLLOW_UP_CONTEXT' && !topicRes.topicSwitched && state.turnCount > 0;
+      const decomposed =
+        !isFollowUpTurn && intent !== 'comparison'
+          ? decomposeMultiQuestion(rewrite.rewrittenQuery)
+          : { originalQuery: rewrite.rewrittenQuery, isDecomposed: false, subQueries: [rewrite.rewrittenQuery] };
+
+      let rawAnswer: StructuredAnswer;
+      if (decomposed.isDecomposed && decomposed.subQueries.length >= 2) {
+        usedMultiQuestion = true;
+        const [ans1, ans2] = await Promise.all([
+          retrieve(decomposed.subQueries[0], effectiveScope, {
+            role: input.role,
+            campus: entities.campus ?? input.campus,
+          }),
+          retrieve(decomposed.subQueries[1], effectiveScope, {
+            role: input.role,
+            campus: entities.campus ?? input.campus,
+          }),
+        ]);
+
+        const primary = ans1.primaryArticle ?? ans2.primaryArticle;
+        const secMap = new Map<string, Article>();
+        for (const candidate of [
+          ans2.primaryArticle,
+          ...ans1.secondaryArticles,
+          ...ans2.secondaryArticles,
+        ]) {
+          if (candidate && candidate.id !== primary?.id && !secMap.has(candidate.id)) {
+            secMap.set(candidate.id, candidate);
+          }
+        }
+        const mergedSecondaries = [...secMap.values()].slice(0, 2);
+
+        const hitMap = new Map<string, (typeof ans1.hits)[number]>();
+        for (const h of [...ans1.hits, ...ans2.hits]) {
+          const prev = hitMap.get(h.articleId);
+          if (!prev || h.score > prev.score) hitMap.set(h.articleId, h);
+        }
+
+        const lifeMap = new Map<string, NonNullable<StructuredAnswer['lifeItems']>[number]>();
+        for (const li of [
+          ...(ans1.lifeItems ?? []).slice(0, 1),
+          ...(ans2.lifeItems ?? []).slice(0, 1),
+          ...(ans1.lifeItems ?? []).slice(1),
+          ...(ans2.lifeItems ?? []).slice(1),
+        ]) {
+          if (!lifeMap.has(li.item.id)) lifeMap.set(li.item.id, li);
+        }
+        const mergedLifeItems = [...lifeMap.values()].slice(0, 3);
+
+        const distinctArticleAnswer =
+          ans1.primaryArticle &&
+          ans2.primaryArticle &&
+          ans1.primaryArticle.id !== ans2.primaryArticle.id;
+        const distinctLifeAnswer =
+          (ans1.lifeItems?.[0]?.item.id ?? null) !== (ans2.lifeItems?.[0]?.item.id ?? null) &&
+          Boolean(ans1.lifeItems?.[0]) &&
+          Boolean(ans2.lifeItems?.[0]);
+
+        const mergedCore =
+          distinctArticleAnswer || distinctLifeAnswer
+            ? `① ${ans1.coreAnswer}\n② ${ans2.coreAnswer}`
+            : ans1.isGrounded
+              ? ans1.coreAnswer
+              : ans2.coreAnswer;
+
+        rawAnswer = {
+          ...(ans1.isGrounded ? ans1 : ans2),
+          query,
+          isGrounded: ans1.isGrounded || ans2.isGrounded,
+          primaryArticle: primary,
+          secondaryArticles: mergedSecondaries,
+          hits: [...hitMap.values()].sort((a, b) => b.score - a.score).slice(0, 8),
+          lifeItems: mergedLifeItems.length > 0 ? mergedLifeItems : undefined,
+          coreAnswer: mergedCore,
+          conditions: [
+            ...new Set([...ans1.conditions.slice(0, 2), ...ans2.conditions.slice(0, 2)]),
+          ].slice(0, 4),
+          exceptions: [
+            ...new Set([...ans1.exceptions.slice(0, 2), ...ans2.exceptions.slice(0, 2)]),
+          ].slice(0, 4),
+        };
+      } else {
+        rawAnswer = await retrieve(rewrite.rewrittenQuery, effectiveScope, {
+          role: input.role,
+          campus: entities.campus ?? input.campus,
+        });
+      }
 
       answer = tailorFollowUpCoreAnswer(
         { ...rawAnswer, query },
@@ -271,6 +355,7 @@ export class ConversationEngine {
         answer,
         activeTopic: topicRes.activeTopic ?? inferTopicFromArticle(answer.primaryArticle),
         recentUserQueries: recentQueries,
+        preserveMultiQuestionSecondary: usedMultiQuestion,
       });
       answer = {
         ...answer,

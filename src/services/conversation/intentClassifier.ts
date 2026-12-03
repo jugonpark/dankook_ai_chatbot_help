@@ -23,7 +23,8 @@ const COST_RE = /(?:비용|얼마(?:야|인가요)|수수료|무료|유료|등�
 const METHOD_RE = /(?:어떻게\s*(?:해|하나요|신청|설치|발급|써)|신청\s*(?:방법|절차)|방법|절차|어디서\s*(?:해|신청|발급))/;
 const DEFINITION_RE = /(?:뭐야|뭔가요|무엇인가요|뜻|개념|정의|무슨\s*제도)/;
 const CONDITION_RE = /(?:조건|기준|요건|어떤\s*경우|어떨\s*때)/;
-const OUT_OF_SCOPE_RE = /(?:기숙사\s*(?:통금|벌점|식단)|셔틀버스|학생식당|학식|메뉴|열람실\s*좌석|주차장\s*요금|동아리방|오늘\s*날씨|맛집)/;
+const OUT_OF_SCOPE_RE =
+  /(?:기숙사\s*(?:통금|벌점|식단)|셔틀버스|학생식당|학식|(?:학식|식당|오늘)\s*메뉴|열람실\s*좌석|주차(?:장|요금|비)|동아리방|오늘\s*날씨|날씨\s*어때|맛집|축제|라인업|편의점|카페\s*영업|영업시간)/;
 
 /**
  * Classifies the user's conversational intent using syntactic/semantic signals

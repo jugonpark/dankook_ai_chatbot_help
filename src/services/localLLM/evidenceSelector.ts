@@ -75,8 +75,14 @@ export function selectEvidenceForAnswer(params: {
   answer: StructuredAnswer;
   activeTopic: ConversationTopic | null;
   recentUserQueries?: string[];
+  preserveMultiQuestionSecondary?: boolean;
 }): SelectedEvidence {
-  const { answer, activeTopic, recentUserQueries = [] } = params;
+  const {
+    answer,
+    activeTopic,
+    recentUserQueries = [],
+    preserveMultiQuestionSecondary = false,
+  } = params;
   const primary = answer.primaryArticle;
 
   if (!primary) {
@@ -117,7 +123,10 @@ export function selectEvidenceForAnswer(params: {
 
     if (
       selectedArticles.length < 2 &&
-      (isComparison || isExplicitlyRelated || (isComplexAdvice && isSameChapterAndClose))
+      (preserveMultiQuestionSecondary ||
+        isComparison ||
+        isExplicitlyRelated ||
+        (isComplexAdvice && isSameChapterAndClose))
     ) {
       selectedArticles.push(sec);
     } else {
@@ -125,19 +134,28 @@ export function selectEvidenceForAnswer(params: {
     }
   }
 
-  // Filter life items strictly by activeTopic so irrelevant guides (e.g. 증명서 발급 on 재수강) never appear
+  // Filter life items by activeTopic so irrelevant guides (e.g. 증명서 발급 on 재수강) never appear,
+  // while preserving strongly matched campus-life hits (score >= 12 with direct keyword/title match)
+  // even when a secondary word (e.g., "휴학생도 무료 MS 오피스", "비교과 졸업학점") triggered another topic.
   const allowedLifeTypes = activeTopic ? TOPIC_ALLOWED_LIFE_TYPES[activeTopic] : undefined;
+  const queryLower = answer.query.toLowerCase();
   const filteredLifeItems = (answer.lifeItems ?? [])
-    .filter(({ item }) => {
+    .filter(({ item, lexicalScore }) => {
+      if (preserveMultiQuestionSecondary) {
+        return true;
+      }
+      const directKeywordHit =
+        item.keywords.some((k) => queryLower.includes(k.toLowerCase())) ||
+        item.synonyms.some((s) => queryLower.includes(s.toLowerCase()));
+      if (lexicalScore >= 6.0 && directKeywordHit) {
+        return true;
+      }
       if (allowedLifeTypes !== undefined) {
         if (allowedLifeTypes.length === 0) return false;
         if (!allowedLifeTypes.includes(item.type)) return false;
       }
       // Require strong relevance if a formal regulation already answered the question
-      return (
-        item.related_ids.includes(primary.id) ||
-        item.keywords.some((k) => answer.query.toLowerCase().includes(k.toLowerCase()))
-      );
+      return item.related_ids.includes(primary.id) || directKeywordHit;
     })
     .slice(0, 2);
 

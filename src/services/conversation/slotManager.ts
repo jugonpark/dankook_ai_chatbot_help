@@ -38,6 +38,7 @@ export function checkMissingSlots(params: {
     scope === 'all' &&
     !entities.studentType &&
     !entities.degreeType &&
+    !/막학기|C\+|학점포기|졸업유예|재수강/.test(query) &&
     activeTopic &&
     SCOPE_SENSITIVE_TOPICS.has(activeTopic)
   ) {

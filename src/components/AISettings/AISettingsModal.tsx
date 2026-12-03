@@ -19,6 +19,7 @@ interface AISettingsModalProps {
   onUnloadModel: () => void;
   onClearCache: (modelId: string) => void;
   onCancelGeneration: () => void;
+  onOpenEvalLab?: () => void;
 }
 
 export function AISettingsModal({
@@ -31,6 +32,7 @@ export function AISettingsModal({
   onUnloadModel,
   onClearCache,
   onCancelGeneration,
+  onOpenEvalLab,
 }: AISettingsModalProps) {
   const [pendingConsentMode, setPendingConsentMode] = useState<Exclude<AIMode, 'fast'> | null>(
     null
@@ -276,6 +278,18 @@ export function AISettingsModal({
                       {m.displayName} 캐시 삭제
                     </button>
                   ))}
+                  {onOpenEvalLab && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenEvalLab();
+                      }}
+                      className="rounded-lg border border-[#102e60] bg-[#eef4ff] px-2.5 py-1 font-semibold text-[#102e60] hover:bg-[#dbeafe]"
+                    >
+                      실제 모델 비교 평가 실행 (100문항)
+                    </button>
+                  )}
                 </div>
               </div>
             )}

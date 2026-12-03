@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { AISettingsModal } from './components/AISettings/AISettingsModal';
+import { BrowserEvalLabModal } from './components/AISettings/BrowserEvalLabModal';
 import { Header } from './components/Layout/Header';
 import { Sidebar, type ActiveTab } from './components/Layout/Sidebar';
 import { SettingsModal } from './components/Profile/SettingsModal';
@@ -54,6 +55,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [evalLabOpen, setEvalLabOpen] = useState(false);
 
   const {
     aiMode,
@@ -368,6 +370,30 @@ export default function App() {
         onUnloadModel={unloadModel}
         onClearCache={clearModelCache}
         onCancelGeneration={cancelGeneration}
+        onOpenEvalLab={() => setEvalLabOpen(true)}
+      />
+
+      <BrowserEvalLabModal
+        open={evalLabOpen}
+        onClose={() => setEvalLabOpen(false)}
+        aiMode={aiMode}
+        llmProgress={llmProgress}
+        onRunSingleQuery={async (query, evalScope) => {
+          const t0 = performance.now();
+          const phase4Answer = await search(query, evalScope, {
+            conversationId: `eval-lab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            role: profile.role,
+            campus: profile.campus,
+          });
+          const searchMs = Math.max(1, Math.round(performance.now() - t0));
+          const t1 = performance.now();
+          const finalAnswer = await enhanceAnswer(query, phase4Answer, allArticleIds, []);
+          const llmMs =
+            aiMode !== 'fast' && llmProgress.status === 'ready'
+              ? Math.max(1, Math.round(performance.now() - t1))
+              : 0;
+          return { answer: finalAnswer, searchMs, llmMs };
+        }}
       />
 
       <ArticleModal
