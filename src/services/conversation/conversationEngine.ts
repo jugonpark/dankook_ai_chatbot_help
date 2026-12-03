@@ -5,6 +5,7 @@ import type {
 } from '../../types/conversation';
 import type { Article, AudienceScope, StructuredAnswer } from '../../types/regulation';
 import { selectEvidenceForAnswer } from '../localLLM/evidenceSelector';
+import { AgentOrchestrator } from '../agent/agentOrchestrator';
 import { UNGROUNDED_MESSAGE } from '../responseBuilder';
 import { decideDialoguePolicy } from './dialoguePolicy';
 import { ConversationMemoryStore } from './dialogueState';
@@ -45,9 +46,11 @@ export interface TurnInput {
 export class ConversationEngine {
   private memory = new ConversationMemoryStore();
   private articleMap: Map<string, Article>;
+  private agentOrchestrator: AgentOrchestrator;
 
   constructor(articleMap: Map<string, Article>) {
     this.articleMap = articleMap;
+    this.agentOrchestrator = new AgentOrchestrator(articleMap);
   }
 
   public getState(conversationId: string): DialogueState | undefined {
@@ -56,10 +59,12 @@ export class ConversationEngine {
 
   public resetConversation(conversationId: string): void {
     this.memory.reset(conversationId);
+    this.agentOrchestrator.resetSession(conversationId);
   }
 
   public clearAll(): void {
     this.memory.clearAll();
+    this.agentOrchestrator.clearAll();
   }
 
   public async processTurn(
@@ -108,6 +113,63 @@ export class ConversationEngine {
       input.scope === 'all'
     ) {
       effectiveScope = state.studentType;
+    }
+
+    // Phase 6: Check if this turn is a multi-step Agent goal or pending Agent slot reply
+    const agentAnswer = await this.agentOrchestrator.tryHandleTurn({
+      conversationId: input.conversationId,
+      query,
+      scope: effectiveScope,
+      entities,
+      retrieve,
+    });
+    if (agentAnswer) {
+      const nextTurn = state.turnCount + 1;
+      state.turnCount = nextTurn;
+      state.studentType = effectiveScope;
+      state.previousQuery = query;
+      state.lastAnswerSummary = agentAnswer.coreAnswer;
+      if (agentAnswer.primaryArticle) {
+        state.lastRetrievedArticles = [
+          agentAnswer.primaryArticle,
+          ...agentAnswer.secondaryArticles,
+        ];
+      }
+      state.dialogueHistory = [
+        ...state.dialogueHistory.slice(-11),
+        {
+          turn: nextTurn,
+          userQuery: query,
+          rewrittenQuery: query,
+          intent,
+          topic: state.activeTopic,
+          policyAction: 'RUN_TOOL',
+          primaryArticleId: agentAnswer.primaryArticle?.id ?? null,
+        },
+      ];
+      this.memory.save(state);
+      return {
+        ...agentAnswer,
+        conversationMeta: {
+          ...(agentAnswer.conversationMeta ?? {}),
+          conversationId: input.conversationId,
+          turnCount: nextTurn,
+          intent: intent === 'unknown' ? 'calculation' : intent,
+          topic: topicRes.activeTopic ?? state.activeTopic,
+          previousTopic: state.previousTopic,
+          topicSwitched: topicRes.topicSwitched,
+          originalQuery: query,
+          rewrittenQuery: query,
+          wasRewritten: false,
+          policyAction: 'RUN_TOOL',
+          extractedEntities: entities,
+        },
+      };
+    }
+
+    // If user moved to a brand-new non-agent question while Agent was awaiting input, clear stale Agent plan
+    if (topicRes.topicSwitched) {
+      this.agentOrchestrator.resetSession(input.conversationId);
     }
 
     // Rewrite query with contextual memory (or keep original on new topic)

@@ -1,3 +1,4 @@
+import type { AgentMeta } from './agent';
 import type { ConversationMeta } from './conversation';
 import type { LifeSearchHit } from './life';
 import type { LocalLLMMeta } from './localLLM';
@@ -201,6 +202,7 @@ export interface StructuredAnswer {
   lifeItems?: LifeSearchHit[];
   conversationMeta?: ConversationMeta;
   localLLMMeta?: LocalLLMMeta;
+  agentMeta?: AgentMeta;
 }
 
 export interface ChatMessage {

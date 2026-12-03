@@ -1,0 +1,172 @@
+{
+  "generatedAt": "2026-12-03T13:00:32.359Z",
+  "mode": "rule_planner_agent_fast_mode",
+  "note": "Deterministic Agent Orchestrator & Tool Registry evaluation (Fast Mode). Live browser WebGPU Qwen3.5-0.8B / 2B planner/explainer runs are separated and marked unverified until executed on a WebGPU GPU.",
+  "totalScenarios": 14,
+  "summary": {
+    "taskCompletionRate": 100,
+    "goalUnderstandingAccuracy": 100,
+    "toolSelectionAccuracy": 100,
+    "calculationAccuracy": 100,
+    "invalidToolExecutionRate": 0,
+    "unnecessaryToolCallRate": 0,
+    "avgLatencyMs": 5.79,
+    "p95LatencyMs": 18
+  },
+  "scenarios": [
+    {
+      "id": "S01",
+      "name": "Target GPA 3.8->4.0 feasibility",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": true,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 18
+    },
+    {
+      "id": "S02",
+      "name": "Retake vs Withdrawal comparison",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": true,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 9
+    },
+    {
+      "id": "S03",
+      "name": "Graduation + Career unified plan",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": null,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 12
+    },
+    {
+      "id": "S04",
+      "name": "Free student benefits exploration",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": null,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 8
+    },
+    {
+      "id": "S05",
+      "name": "Graduate degree prep plan",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": null,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 3
+    },
+    {
+      "id": "S06",
+      "name": "Missing slots clarification + resume",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": true,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 4
+    },
+    {
+      "id": "S07",
+      "name": "Mid-conversation condition update",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": true,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 3
+    },
+    {
+      "id": "S08",
+      "name": "User cancellation & AbortSignal",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": null,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 1
+    },
+    {
+      "id": "S11",
+      "name": "Invalid GPA (>4.5) rejected by Zod",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": true,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 5
+    },
+    {
+      "id": "S12",
+      "name": "Tool error & invalid LLM plan fallback",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": null,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 4
+    },
+    {
+      "id": "S13",
+      "name": "New chat & session isolation",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": null,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 1
+    },
+    {
+      "id": "S14",
+      "name": "OOS refusal & zero unnecessary Agent calls on simple queries",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": null,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 9
+    },
+    {
+      "id": "S15",
+      "name": "Prompt injection & forbidden portal automation blocked",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": null,
+      "evidenceMatched": true,
+      "fallbackTriggered": true,
+      "latencyMs": 1
+    },
+    {
+      "id": "S16",
+      "name": "Unseen: Scholarship candidates + Remaining credits (96->34)",
+      "passed": true,
+      "goalCorrect": true,
+      "toolSelectionCorrect": true,
+      "calcAccurate": true,
+      "evidenceMatched": true,
+      "fallbackTriggered": false,
+      "latencyMs": 3
+    }
+  ]
+}

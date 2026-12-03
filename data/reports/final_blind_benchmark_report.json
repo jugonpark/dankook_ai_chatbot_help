@@ -1,33 +1,23 @@
 {
-  "generatedAt": "2026-12-03T12:27:39.508Z",
+  "generatedAt": "2026-12-03T12:59:32.348Z",
   "dataset": "data/evaluation/final_blind_52_queries.json (52 truly held-out blind queries)",
   "note": "Single-pass blind evaluation on frozen pipeline. Zero rules or weights were adjusted using these queries.",
   "baseline_C_hybrid": {
     "summary": {
       "overallTop1Rate": 90.38,
-      "overallTop3Rate": 98.08,
+      "overallTop3Rate": 100,
       "regulationTop1Rate": 87.8,
-      "regulationTop3Rate": 97.56,
-      "regulationRecall5": 97.56,
-      "regulationMRR": 0.9262,
+      "regulationTop3Rate": 100,
+      "regulationRecall5": 100,
+      "regulationMRR": 0.935,
       "lifeTop1Rate": 100,
       "lifeTop3Rate": 100,
       "multiArticleAllExpectedRate": 100,
       "outOfScopeRefusalRate": 100,
-      "avgLatencyMs": 17.15,
-      "p95LatencyMs": 44.17
+      "avgLatencyMs": 31.74,
+      "p95LatencyMs": 58.97
     },
-    "misses": [
-      {
-        "id": "B004",
-        "category": "long_natural",
-        "query": "졸업요건은 다 채웠는데 취업 준비 때문에 아직 졸업하고 싶지 않아서 학사학위취득유예를 신청하려고 합니다 최대 몇 학기까지 미룰 수 있나요?",
-        "got": "DKU-2-1-1-ARTICLE-47",
-        "exp": [
-          "DKU-2-1-2-ARTICLE-53-2"
-        ]
-      }
-    ]
+    "misses": []
   },
   "final_G_pipeline": {
     "summary": {
@@ -41,8 +31,8 @@
       "lifeTop3Rate": 100,
       "multiArticleAllExpectedRate": 100,
       "outOfScopeRefusalRate": 100,
-      "avgLatencyMs": 12.85,
-      "p95LatencyMs": 39.73
+      "avgLatencyMs": 26.23,
+      "p95LatencyMs": 66.62
     },
     "misses": []
   }

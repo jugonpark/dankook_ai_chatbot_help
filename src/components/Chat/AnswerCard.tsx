@@ -19,6 +19,7 @@ import {
 import { LIFE_TYPE_LABELS } from '../../types/life';
 import type { Article, AudienceScope, StructuredAnswer } from '../../types/regulation';
 import type { ActiveTab } from '../Layout/Sidebar';
+import { AgentResultPanel } from './AgentResultPanel';
 
 interface AnswerCardProps {
   answer: StructuredAnswer;
@@ -232,6 +233,95 @@ export function AnswerCard({
       // ignore
     }
   };
+
+  /* ==================== CASE 0.5: PHASE 6 ON-DEVICE AGENT RESPONSE ==================== */
+  if (answer.agentMeta?.usedAgent) {
+    const primary = answer.primaryArticle;
+    const allRefs = [
+      ...(primary ? [primary] : []),
+      ...answer.secondaryArticles,
+    ];
+    const displayText =
+      answer.localLLMMeta?.usedLocalLLM && answer.localLLMMeta.naturalExplanation
+        ? answer.localLLMMeta.naturalExplanation
+        : answer.coreAnswer;
+
+    return (
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            <span className="inline-flex items-center rounded-md bg-[#102e60] px-2.5 py-0.5 font-semibold text-white">
+              맞춤 학사 어시스턴트
+            </span>
+            <span className="font-medium text-[#64748b]">{answer.agentMeta.goalLabel}</span>
+          </div>
+          <p className="text-[16px] leading-[1.7] text-[#172033]">{displayText}</p>
+        </div>
+
+        <AgentResultPanel agentMeta={answer.agentMeta} />
+
+        {conv?.comparisonTable && (
+          <div className="overflow-x-auto rounded-xl border border-[#e2e8f0] bg-white">
+            <table className="w-full border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="border-b border-[#e2e8f0] bg-[#f8fafc] text-[#475569]">
+                  {conv.comparisonTable.headers.map((h) => (
+                    <th key={h} className="px-3 py-2 font-semibold">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {conv.comparisonTable.rows.map((row, rIdx) => (
+                  <tr key={rIdx} className="border-b border-[#f1f5f9]">
+                    {row.map((cell, cIdx) => (
+                      <td key={cIdx} className="px-3 py-2 text-[#172033]">
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {allRefs.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {allRefs.map((art, i) => (
+              <button
+                key={art.id}
+                type="button"
+                onClick={() => onOpenArticle(art)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-2.5 py-1.5 text-[12px] font-medium text-[#102e60] hover:border-[#2563eb] hover:bg-[#eef4ff]"
+              >
+                <span className="font-bold text-[#2563eb]">[{i + 1}]</span>
+                <span>
+                  {art.regulation_name} {art.article_number}({art.article_title})
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {answer.suggestedQuestions.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {answer.suggestedQuestions.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => onAskQuestion(q)}
+                className="min-h-[38px] rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3 py-1.5 text-[13px] font-medium text-[#172033] hover:border-[#2563eb] hover:bg-[#eef4ff] hover:text-[#102e60]"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   /* ==================== CASE 1: LIFE GUIDE ONLY (NO FORMAL REGULATION) ==================== */
   if (!answer.isGrounded || !answer.primaryArticle) {

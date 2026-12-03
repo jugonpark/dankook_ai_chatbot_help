@@ -148,3 +148,18 @@
   - 전체 Top-1 **90.38%**, 전체 Top-3 **100.00%** (미적중 0건), 학칙 Top-1 **87.80%**, 학칙 Top-3 **100.00%**, MRR **0.9350**, 생활정보 **100%**, 복합 질문 필수근거 **100%**, 범위 외 거절 **100%**, 평균 **7.86ms** (P95 **19.64ms**, ONNX 임베딩 포함).
 - **전체 회귀 테스트 & 빌드**: Pytest **3/3 PASSED**, Vitest **8개 파일 / 30/30 PASSED**, `tsc -b && vite build` **PASS**, 외부 LLM API 엔드포인트 **0건**.
 - **문서화**: `docs/RETRIEVAL_OPTIMIZATION_REPORT.md`, `docs/KNOWLEDGE_GRAPH_SCHEMA.md`, `docs/SEARCH_BENCHMARK_REPORT.md`.
+
+---
+
+### Phase 6: On-device AI Agent & Personalized Academic Assistant (완료)
+- **복구 커밋 확보**: `7fe3909` (`Checkpoint: Phase 5.8 retrieval optimization & blind benchmark complete before Phase 6`). Phase 5.8 검색 모듈 동결 유지.
+- **On-device Bounded Agent 구현 (`src/services/agent/`)**:
+  - `src/types/agent.ts`: AgentGoal, ToolDefinition, AgentPlan, AgentState, AgentMeta, AgentInteractiveCard 스키마 정의.
+  - `toolRegistry.ts`: P0 7종(`searchRegulations`, `searchCampusLife`, `calculateGPA`, `calculateTargetGPA`, `simulateRetake`, `simulateWithdrawal`, `compareRegulations`) + P1 6종(`calculateRemainingCredits`, `createGraduationChecklist`, `findScholarships`, `findStudentBenefits`, `findAcademicService`, `createActionPlan`) 총 13개 도구 Allowlist + Zod 입출력 스키마 등록.
+  - `goalAnalyzer.ts`, `agentPlanner.ts`, `toolExecutor.ts`, `resultAggregator.ts`, `agentOrchestrator.ts`: 최대 5도구·2회 수정 제한, 병렬/순차 실행, 도구별 timeout, `AbortSignal` 취소, 프롬프트 인젝션 및 포털 자동화 차단, 후속 슬롯 이어서 실행 및 조건 수정 재계산.
+- **UI/UX 통합 (`AgentResultPanel.tsx`, `AnswerCard.tsx`)**:
+  - 실제 실행된 단계 배지, 계산·비교 인터랙티브 카드, 체크 가능한 졸업·취업·대학원·혜택 행동 계획, 가정/공식 확인 주의사항 분리, 기본 접힘 개발자 실행 로그.
+- **검증 결과 (`tests/agentOrchestrator.test.ts`, `data/reports/agent_evaluation_report.json`)**:
+  - 필수 15개 + 독립 시나리오 전 항목 통과: Task Completion **100%**, Goal Accuracy **100%**, Tool Selection **100%**, Calculation Accuracy **100%**, Invalid Tool Execution **0%**, Unnecessary Tool Call **0%**, 평균 **5.79ms** (P95 **18ms**).
+  - 전체 회귀 테스트: Pytest **3/3 PASSED**, Vitest **9개 파일 / 32/32 PASSED** (Phase 5.8 동결 성능 변동 없음), `tsc -b && vite build` **PASS**, 외부 LLM API 엔드포인트 **0건**.
+- **문서화**: `docs/AGENT_ARCHITECTURE.md`, `docs/TOOL_REGISTRY_SCHEMA.md`, `docs/AGENT_TEST_REPORT.md`, `docs/DEPLOYMENT_READINESS_REPORT.md`.

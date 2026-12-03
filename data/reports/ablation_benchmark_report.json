@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-03T12:27:40.803Z",
+  "generatedAt": "2026-12-03T12:59:35.985Z",
   "dataset": "data/evaluation/generalization_100_queries.json (dev/regression 100 queries)",
   "embeddingModel": "Xenova/multilingual-e5-small (q8, local ONNX)",
-  "avgQueryEmbedLatencyMs": 11.97,
-  "p95QueryEmbedLatencyMs": 34.56,
+  "avgQueryEmbedLatencyMs": 26.25,
+  "p95QueryEmbedLatencyMs": 54.83,
   "ablation": {
     "A_lexical": {
-      "overallTop1Rate": 79,
+      "overallTop1Rate": 78,
       "overallTop3Rate": 88,
       "regulationTop1Rate": 75.34,
       "regulationTop3Rate": 87.67,
@@ -14,14 +14,14 @@
       "regulationRecall10": 98.63,
       "regulationMRR": 0.8266,
       "regulationNDCG5": 0.8318,
-      "lifeTop1Rate": 82.35,
+      "lifeTop1Rate": 76.47,
       "lifeTop3Rate": 82.35,
       "multiQuestionAllExpectedRate": 90,
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 74.29,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 1.16,
-      "p95LatencyMs": 2.89
+      "avgLatencyMs": 2.81,
+      "p95LatencyMs": 6.03
     },
     "B_semantic": {
       "overallTop1Rate": 83,
@@ -38,8 +38,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 81.25,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 2.18,
-      "p95LatencyMs": 14.99
+      "avgLatencyMs": 5.17,
+      "p95LatencyMs": 37.2
     },
     "C_hybrid": {
       "overallTop1Rate": 87,
@@ -56,8 +56,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 79.41,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 1.07,
-      "p95LatencyMs": 2
+      "avgLatencyMs": 2.91,
+      "p95LatencyMs": 6.5
     },
     "D_hybrid_multiquery": {
       "overallTop1Rate": 92,
@@ -74,8 +74,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 81.08,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 8.34,
-      "p95LatencyMs": 20.89
+      "avgLatencyMs": 18.68,
+      "p95LatencyMs": 49.18
     },
     "E_hybrid_rerank": {
       "overallTop1Rate": 90,
@@ -85,15 +85,15 @@
       "regulationRecall5": 98.63,
       "regulationRecall10": 100,
       "regulationMRR": 0.9195,
-      "regulationNDCG5": 0.9227,
+      "regulationNDCG5": 0.9216,
       "lifeTop1Rate": 94.12,
       "lifeTop3Rate": 94.12,
       "multiQuestionAllExpectedRate": 90,
       "outOfScopeRefusalRate": 100,
-      "unnecessarySecondaryRate": 80,
+      "unnecessarySecondaryRate": 81.08,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 1.95,
-      "p95LatencyMs": 3.79
+      "avgLatencyMs": 4.85,
+      "p95LatencyMs": 9.92
     },
     "F_hybrid_mq_rerank": {
       "overallTop1Rate": 95,
@@ -108,10 +108,10 @@
       "lifeTop3Rate": 94.12,
       "multiQuestionAllExpectedRate": 90,
       "outOfScopeRefusalRate": 100,
-      "unnecessarySecondaryRate": 82.05,
+      "unnecessarySecondaryRate": 82.5,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 1.49,
-      "p95LatencyMs": 2.72
+      "avgLatencyMs": 5.34,
+      "p95LatencyMs": 9.44
     },
     "G_hybrid_mq_rerank_kg": {
       "overallTop1Rate": 95,
@@ -128,8 +128,8 @@
       "outOfScopeRefusalRate": 100,
       "unnecessarySecondaryRate": 88.71,
       "exceptionMissRate": 0,
-      "avgLatencyMs": 1.17,
-      "p95LatencyMs": 2.8
+      "avgLatencyMs": 4.61,
+      "p95LatencyMs": 8.93
     }
   }
 }
