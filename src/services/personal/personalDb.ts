@@ -190,22 +190,12 @@ export class PersonalAcademicRepository {
         continue;
       }
 
-      // Auto-link retakeOf if same courseName existed in an earlier semester with C+ or below
-      let retakeOf = item.retakeOf;
-      if (!retakeOf) {
-        const earlier = snap.courses.find(
-          (c) =>
-            c.courseName.trim().toLowerCase() === item.courseName.trim().toLowerCase() &&
-            (c.academicYear < item.academicYear ||
-              (c.academicYear === item.academicYear && c.semester !== item.semester))
-        );
-        if (earlier) retakeOf = earlier.id;
-      }
-
+      // AUDIT FIX: Never auto-assign retakeOf solely from matching courseName!
+      // Retake linkage is only applied when explicitly confirmed by the user (`item.retakeOf`).
       const rec: PersonalCourseRecord = {
         ...item,
         id: `course-${now}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-        retakeOf,
+        retakeOf: item.retakeOf,
         createdAt: now,
         updatedAt: now,
       };
@@ -430,6 +420,21 @@ export class PersonalAcademicRepository {
     await this.backend.write(merged);
     return merged;
   }
+}
+
+export function findPotentialRetakeCandidates(
+  courseName: string,
+  academicYear: number,
+  semester: SemesterTerm,
+  existingCourses: PersonalCourseRecord[]
+): PersonalCourseRecord[] {
+  const norm = courseName.trim().toLowerCase().replace(/\s+/g, '');
+  return existingCourses.filter(
+    (c) =>
+      c.courseName.trim().toLowerCase().replace(/\s+/g, '') === norm &&
+      (c.academicYear < academicYear ||
+        (c.academicYear === academicYear && c.semester !== semester))
+  );
 }
 
 export const defaultPersonalRepo = new PersonalAcademicRepository();

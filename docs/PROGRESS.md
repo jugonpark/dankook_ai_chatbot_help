@@ -212,3 +212,17 @@
   - 성적·평점 대시보드(SVG 학기/누적 평점 그래프, 재수강 후보, 과목 CRUD, 빈 상태 곰 마스코트), 개인 시간표(충돌 감지·다음 수업 안내), 과제·시험 일정(D-Day·ICS 내보내기), 백업/복원/삭제, `GraduationPage.tsx` 개인 취득학점 연동.
 - **검증 결과**: `tests/personalAcademicManager.test.ts` (22개 시나리오) 포함 Pytest **3/3 PASSED**, Vitest **10개 파일 / 35/35 PASSED**, `tsc -b && vite build` **PASS**.
 - **문서화**: `PERSONAL_DATA_SCHEMA.md`, `PERSONAL_ACADEMIC_MANAGER.md`, `PERSONAL_DATA_PRIVACY.md`, `PERSONAL_MANAGER_TEST_REPORT.md`.
+
+---
+
+### DAN:IT Personal Intelligence & Daily Campus Assistant (감사 + P0/P1 확장 완료)
+- **백업 체크포인트**: `35b610d`. 기존 검색·대화·Local LLM·Agent·단잇 브랜드 무손실 유지.
+- **기존 구현 감사 및 안정화**:
+  - `personalDb.ts`: 동일 과목명만으로 `retakeOf` 자동 확정 금지 → 사용자 명시 확인 시에만 연결 (`findPotentialRetakeCandidates` 후보 탐색 분리).
+  - `personalAgent.ts` + `AnswerCard.tsx`: 동기적 `committedMutationIds` + 단조 `mutationSeq` + 확인/취소 버튼 즉시 비활성화로 중복 실행 원천 차단.
+- **P0 + P1 핵심 기능 확장**:
+  - `bulkGradeImporter.ts` + `MyDanitPage.tsx`: 학기별 블록/TSV/CSV 성적 일괄 붙여넣기 및 파일 업로드, 편집 가능한 미리보기 테이블, 중복/누락 검출, `linkAsRetake` 기본 해제 옵트인 연결.
+  - `ChatPage.tsx` + `App.tsx`: 개인 데이터 보유 시 환영 화면에 콤팩트 **오늘의 단잇** 패널 표시(오늘 수업·다음 수업·개인 일정 D-Day·평점/졸업 진행률·공식 학사일정 분리 표시; 데이터 없을 시 기존 깔끔한 환영 화면 유지).
+  - `nlScheduleParser.ts` + `personalAgent.ts`: 대화형 시간표·과제/시험 조회 및 미리보기 확인 후 저장(`1교시` 임의 시각 추정 금지, `오늘`/`내일`/`모레` 로컬 날짜 계산 및 확인 경고).
+  - `retakeStrategy.ts`: 학칙 시행세칙 제7조(`<= 6학점`, `A=4.0`) 기반 결정론적 재수강 최적 조합 + 제7조의3 학점포기 비교, 미입력 시험 범위 임의 생성 없는 근거 기반 시험 공부 계획.
+- **검증 결과**: `tests/personalIntelligence.test.ts` (6개 테스트) 추가 → Pytest **3/3 PASSED**, Vitest **11개 파일 / 41/41 PASSED**, `tsc -b && vite build` **PASS**. 상세 내용은 `docs/PERSONAL_INTELLIGENCE_REPORT.md` 기록 (실브라우저 IndexedDB·실기기 모바일 UI는 수동 확인 필요 항목으로 명시).

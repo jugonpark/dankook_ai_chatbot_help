@@ -280,6 +280,8 @@ export default function App() {
               articles={articles}
               lifeItems={lifeItems}
               favoriteIds={favoriteIds}
+              personalSnapshot={personal.snapshot}
+              personalSummary={personal.summary}
               onToggleFavorite={toggleFavorite}
               onChangeScope={setScope}
               onSend={handleSend}

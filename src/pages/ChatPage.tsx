@@ -6,6 +6,7 @@ import {
   Briefcase,
   Calculator,
   CalendarCheck,
+  Clock,
   Gift,
   GraduationCap,
 } from 'lucide-react';
@@ -13,7 +14,12 @@ import { BrandMark, DanitWordmark } from '../components/Brand/BrandMark';
 import { AnswerCard } from '../components/Chat/AnswerCard';
 import { ChatComposer } from '../components/Chat/ChatComposer';
 import type { ActiveTab } from '../components/Layout/Sidebar';
+import {
+  getNextClassToday,
+  type PersonalAcademicSummary,
+} from '../services/personal/academicMetrics';
 import type { LifeItem, UserProfile, UserRole } from '../types/life';
+import type { PersonalAcademicSnapshot } from '../types/personal';
 import type {
   Article,
   AudienceScope,
@@ -31,6 +37,8 @@ interface ChatPageProps {
   articles: Article[];
   lifeItems: LifeItem[];
   favoriteIds: string[];
+  personalSnapshot?: PersonalAcademicSnapshot;
+  personalSummary?: PersonalAcademicSummary;
   onToggleFavorite: (id: string) => void;
   onChangeScope: (scope: AudienceScope) => void;
   onSend: (query: string, overrideScope?: AudienceScope) => void;
@@ -105,6 +113,8 @@ export function ChatPage({
   articles,
   lifeItems,
   favoriteIds,
+  personalSnapshot,
+  personalSummary,
   onToggleFavorite,
   onChangeScope,
   onSend,
@@ -143,8 +153,37 @@ export function ChatPage({
   }, [messages.length, isSearching]);
 
   const hasMessages = messages.length > 0;
+  const hasPersonalData = Boolean(
+    personalSnapshot &&
+      (personalSnapshot.courses.length > 0 ||
+        personalSnapshot.timetable.length > 0 ||
+        personalSnapshot.tasks.length > 0)
+  );
 
   if (!hasMessages) {
+    const now = new Date();
+    const todayKo = (['일', '월', '화', '수', '목', '금', '토'] as const)[now.getDay()];
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayClasses = (personalSnapshot?.timetable ?? [])
+      .filter((e) => e.dayOfWeek === todayKo)
+      .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    const nextClass = personalSnapshot ? getNextClassToday(personalSnapshot.timetable, now) : null;
+    const openTasks = (personalSnapshot?.tasks ?? [])
+      .filter((t) => !t.completed)
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+      .slice(0, 2);
+    const officialEvents = lifeItems
+      .filter((item) => item.type === 'academic_event')
+      .slice(0, 2);
+
+    const calcDDay = (isoDate: string): string => {
+      const a = new Date(`${todayIso}T00:00:00`).getTime();
+      const b = new Date(`${isoDate}T00:00:00`).getTime();
+      const diff = Math.round((b - a) / (1000 * 60 * 60 * 24));
+      if (diff === 0) return 'D-Day';
+      return diff > 0 ? `D-${diff}` : `D+${Math.abs(diff)}`;
+    };
+
     /* ==================== CHATBOT-FIRST WELCOME SCREEN ==================== */
     return (
       <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-8 sm:py-12">
@@ -194,6 +233,114 @@ export function ChatPage({
                   : '공식 학칙·시행세칙과 학교 안내 기반 · 외부 전송 없이 기기 내 AI로 처리합니다.'}
             </p>
           </div>
+
+          {/* Today's DAN:IT Compact Personalized Panel (ONLY when user has saved personal data) */}
+          {hasPersonalData && personalSnapshot && personalSummary && (
+            <div className="rounded-2xl border border-[#dbeafe] bg-white p-4 shadow-2xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-[var(--primary)] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                    오늘의 단잇
+                  </span>
+                  <span className="text-[12.5px] font-semibold text-[var(--text-secondary)]">
+                    {todayKo}요일 · 로컬 개인 데이터 기반
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {personalSummary.retakeCandidates.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onSend('내 재수강 전략 추천해줘')}
+                      className="rounded-lg bg-[var(--accent-tint)] px-2.5 py-1 text-[12px] font-semibold text-[var(--primary)] hover:bg-blue-100"
+                    >
+                      재수강 전략 분석
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('mydanit')}
+                    className="text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                  >
+                    MY 단잇 열기 →
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid gap-2.5 sm:grid-cols-3 text-[12.5px]">
+                {/* Today's Classes */}
+                <div className="rounded-xl bg-[var(--surface-elevated)] p-3">
+                  <div className="flex items-center gap-1 font-bold text-[var(--primary)]">
+                    <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    오늘 수업 ({todayClasses.length})
+                  </div>
+                  {nextClass ? (
+                    <p className="mt-1 text-[var(--text-primary)]">
+                      다음: <strong>{nextClass.courseName}</strong> ({nextClass.startTime}
+                      {nextClass.room ? `, ${nextClass.room}` : ''})
+                    </p>
+                  ) : todayClasses.length > 0 ? (
+                    <p className="mt-1 text-[var(--text-secondary)]">오늘 남은 수업이 없어요.</p>
+                  ) : (
+                    <p className="mt-1 text-[var(--text-secondary)]">오늘 등록된 수업 없음</p>
+                  )}
+                </div>
+
+                {/* Personal Tasks / Exams */}
+                <div className="rounded-xl bg-[var(--surface-elevated)] p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[var(--primary)]">다가오는 할 일</span>
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                      개인 일정
+                    </span>
+                  </div>
+                  {openTasks.length > 0 ? (
+                    <ul className="mt-1 space-y-0.5 text-[var(--text-primary)]">
+                      {openTasks.map((t) => (
+                        <li key={t.id} className="truncate">
+                          <span className="font-bold text-[var(--accent)]">{calcDDay(t.dueDate)}</span>{' '}
+                          {t.title}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-1 text-[var(--text-secondary)]">미완료 개인 일정 없음</p>
+                  )}
+                </div>
+
+                {/* GPA / Graduation Progress */}
+                <div className="rounded-xl bg-[var(--surface-elevated)] p-3">
+                  <div className="font-bold text-[var(--primary)]">학점 · 졸업 진행</div>
+                  <p className="mt-1 text-[var(--text-primary)]">
+                    평점{' '}
+                    <strong>
+                      {personalSummary.cumulativeGpa !== null
+                        ? personalSummary.cumulativeGpa.toFixed(2)
+                        : '-'}
+                    </strong>{' '}
+                    · 취득 <strong>{personalSummary.earnedCredits}학점</strong>
+                  </p>
+                  {personalSummary.graduationProgress.percent !== null && (
+                    <p className="text-[11.5px] text-emerald-700">
+                      사용자 목표 대비 {personalSummary.graduationProgress.percent}% 달성
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {officialEvents.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-[12px] text-[var(--text-secondary)]">
+                  <span className="rounded bg-[var(--accent-tint)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--primary)]">
+                    공식 일정
+                  </span>
+                  {officialEvents.map((ev) => (
+                    <span key={ev.id} className="truncate">
+                      {ev.title}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 4 Role-Tailored Recommended Question Cards */}
           <div className="grid gap-3 sm:grid-cols-2">

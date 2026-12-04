@@ -73,7 +73,7 @@ describe('DAN:IT Personal Academic Manager — 22 Mandatory Scenarios', () => {
     await agent.confirmPendingMutation('c1', 'undergraduate');
     expect((await repo.loadSnapshot()).courses).toHaveLength(3); // still 3!
 
-    // 6. Same course name in a DIFFERENT semester is allowed (and auto-links retakeOf)
+    // 6. Same course name in a DIFFERENT semester is allowed, and NEVER auto-links retakeOf without explicit user confirmation
     const pDiffSem = await agent.tryHandlePersonalTurn({
       conversationId: 'c1',
       query: '2026년 2학기 제어공학 3학점 A 전공선택 등록해줘',
@@ -83,7 +83,7 @@ describe('DAN:IT Personal Academic Manager — 22 Mandatory Scenarios', () => {
     await agent.confirmPendingMutation('c1', 'undergraduate');
     const allAfter = (await repo.loadSnapshot()).courses;
     expect(allAfter).toHaveLength(4);
-    expect(allAfter.find((c) => c.semester === '2학기')?.retakeOf).toBeTruthy();
+    expect(allAfter.find((c) => c.semester === '2학기')?.retakeOf).toBeUndefined();
 
     // 7. Update & Delete via NL with confirmation
     const pUpd = await agent.tryHandlePersonalTurn({
@@ -132,7 +132,7 @@ describe('DAN:IT Personal Academic Manager — 22 Mandatory Scenarios', () => {
     // Add realistic courses across 2 semesters:
     // 2025-1: 전자회로 3학점 F (전필), 물리학 3학점 C+ (교필), 사회봉사 2학점 P (교선), 봉사NP 1학점 NP (기타)
     // 2025-2: 전자회로 3학점 A (전필 -> retakes F! earnedCredits +3), 자료구조 3학점 A+ (전선), 경제학 3학점 C (교선, waived!), 예상과목 3학점 A+ (expected!)
-    await repo1.addCourses([
+    const { added: sem1Added } = await repo1.addCourses([
       {
         academicYear: 2025,
         semester: '1학기',
@@ -171,6 +171,8 @@ describe('DAN:IT Personal Academic Manager — 22 Mandatory Scenarios', () => {
       },
     ]);
 
+    const origElecId = sem1Added.find((c) => c.courseName === '전자회로')?.id;
+
     await repo1.addCourses([
       {
         academicYear: 2025,
@@ -180,6 +182,7 @@ describe('DAN:IT Personal Academic Manager — 22 Mandatory Scenarios', () => {
         grade: 'A',
         courseCategory: '전공필수',
         gradeStatus: 'confirmed',
+        retakeOf: origElecId,
       },
       {
         academicYear: 2025,

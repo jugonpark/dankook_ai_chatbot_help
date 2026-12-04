@@ -139,6 +139,7 @@ export function AnswerCard({
 }: AnswerCardProps) {
   const [showOriginal, setShowOriginal] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [mutationHandled, setMutationHandled] = useState<'idle' | 'confirmed' | 'cancelled'>('idle');
 
   const lifeHits = answer.lifeItems ?? [];
   const shortcuts = getContextualShortcuts(answer);
@@ -267,8 +268,20 @@ export function AnswerCard({
         {answer.pendingPersonalMutation && (
           <div className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50/70 p-4 text-[13px]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-950">
-                아직 저장되지 않음 · 확인 대기
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  mutationHandled === 'confirmed'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : mutationHandled === 'cancelled'
+                      ? 'bg-slate-200 text-slate-700'
+                      : 'bg-amber-200 text-amber-950'
+                }`}
+              >
+                {mutationHandled === 'confirmed'
+                  ? '저장 확인 처리됨'
+                  : mutationHandled === 'cancelled'
+                    ? '취소됨'
+                    : '아직 저장되지 않음 · 확인 대기'}
               </span>
               <span className="font-semibold text-[var(--primary)]">
                 {answer.pendingPersonalMutation.summary}
@@ -306,6 +319,33 @@ export function AnswerCard({
               </div>
             )}
 
+            {answer.pendingPersonalMutation.scheduleMutation?.timetableEntry && (
+              <div className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-[12.5px] text-slate-700">
+                <strong>
+                  {answer.pendingPersonalMutation.scheduleMutation.timetableEntry.dayOfWeek}요일{' '}
+                  {answer.pendingPersonalMutation.scheduleMutation.timetableEntry.startTime}~
+                  {answer.pendingPersonalMutation.scheduleMutation.timetableEntry.endTime}
+                </strong>{' '}
+                · {answer.pendingPersonalMutation.scheduleMutation.timetableEntry.courseName}
+                {answer.pendingPersonalMutation.scheduleMutation.timetableEntry.room
+                  ? ` (${answer.pendingPersonalMutation.scheduleMutation.timetableEntry.room})`
+                  : ''}
+              </div>
+            )}
+
+            {answer.pendingPersonalMutation.scheduleMutation?.taskItem && (
+              <div className="rounded-xl border border-amber-200 bg-white px-3 py-2 text-[12.5px] text-slate-700">
+                <strong>[{answer.pendingPersonalMutation.scheduleMutation.taskItem.dueDate}]</strong>{' '}
+                {answer.pendingPersonalMutation.scheduleMutation.taskItem.title} (
+                {answer.pendingPersonalMutation.scheduleMutation.taskItem.kind === 'exam'
+                  ? '시험'
+                  : answer.pendingPersonalMutation.scheduleMutation.taskItem.kind === 'assignment'
+                    ? '과제'
+                    : '개인 일정'}
+                )
+              </div>
+            )}
+
             {answer.pendingPersonalMutation.warnings.length > 0 && (
               <ul className="list-disc space-y-0.5 pl-4 text-[12px] text-amber-900">
                 {answer.pendingPersonalMutation.warnings.map((w, i) => (
@@ -318,19 +358,31 @@ export function AnswerCard({
               {onConfirmPersonalMutation && (
                 <button
                   type="button"
-                  onClick={onConfirmPersonalMutation}
-                  className="min-h-[38px] rounded-xl bg-[var(--primary)] px-4 py-1.5 font-semibold text-white hover:bg-[var(--primary-hover)]"
+                  disabled={mutationHandled !== 'idle'}
+                  onClick={() => {
+                    if (mutationHandled !== 'idle') return;
+                    setMutationHandled('confirmed');
+                    onConfirmPersonalMutation();
+                  }}
+                  className="min-h-[38px] rounded-xl bg-[var(--primary)] px-4 py-1.5 font-semibold text-white hover:bg-[var(--primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {answer.pendingPersonalMutation.action === 'delete'
                     ? '삭제 확인'
-                    : '로컬 저장 확인'}
+                    : answer.pendingPersonalMutation.action === 'complete'
+                      ? '완료 확인'
+                      : '로컬 저장 확인'}
                 </button>
               )}
               {onCancelPersonalMutation && (
                 <button
                   type="button"
-                  onClick={onCancelPersonalMutation}
-                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-4 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                  disabled={mutationHandled !== 'idle'}
+                  onClick={() => {
+                    if (mutationHandled !== 'idle') return;
+                    setMutationHandled('cancelled');
+                    onCancelPersonalMutation();
+                  }}
+                  className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-4 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   취소
                 </button>

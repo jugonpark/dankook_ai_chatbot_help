@@ -99,13 +99,23 @@ export interface PersonalAcademicSnapshot {
   auditLog: PersonalChangeLogEntry[];
 }
 
+export interface PendingScheduleMutation {
+  domain: 'timetable' | 'task';
+  action: 'add' | 'delete' | 'complete';
+  timetableEntry?: Omit<TimetableEntry, 'id'>;
+  taskItem?: Omit<PersonalTaskItem, 'id' | 'createdAt'>;
+  targetId?: string;
+  targetLabel?: string;
+}
+
 export interface PendingCourseMutation {
   mutationId: string;
-  action: 'add' | 'update' | 'delete';
+  action: 'add' | 'update' | 'delete' | 'complete';
   summary: string;
   courses: Array<Omit<PersonalCourseRecord, 'id' | 'createdAt' | 'updatedAt'>>;
   targetCourseId?: string;
   updatePatch?: Partial<Pick<PersonalCourseRecord, 'grade' | 'credits' | 'courseCategory' | 'gradeStatus'>>;
+  scheduleMutation?: PendingScheduleMutation;
   duplicates: Array<{ courseName: string; academicYear: number; semester: SemesterTerm }>;
   warnings: string[];
   createdAt: number;

@@ -27,6 +27,10 @@ import {
   type BackupRestorePreview,
 } from '../services/personal/backupService';
 import {
+  parseBulkGradeText,
+  type BulkImportedCourseRow,
+} from '../services/personal/bulkGradeImporter';
+import {
   COURSE_CATEGORIES,
   GRADE_STATUS_LABELS,
   SEMESTER_TERMS,
@@ -141,6 +145,14 @@ export function MyDanitPage({
   const [restorePreview, setRestorePreview] = useState<BackupRestorePreview | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
+  // Bulk grade import state
+  const [showBulkImport, setShowBulkImport] = useState(false);
+  const [bulkRawText, setBulkRawText] = useState('');
+  const [bulkRows, setBulkRows] = useState<BulkImportedCourseRow[]>([]);
+  const [bulkSkipped, setBulkSkipped] = useState<string[]>([]);
+  const [bulkFormat, setBulkFormat] = useState<string | null>(null);
+  const [isBulkSaving, setIsBulkSaving] = useState(false);
+
   const conflicts = detectTimetableConflicts(snapshot.timetable);
   const nextClass = getNextClassToday(snapshot.timetable);
 
@@ -185,6 +197,75 @@ export function MyDanitPage({
     const preview = previewPersonalBackupRestore(text, snapshot.courses);
     setRestorePreview(preview);
     e.target.value = '';
+  };
+
+  const handleBulkParse = (textOverride?: string) => {
+    const src = textOverride ?? bulkRawText;
+    if (!src.trim()) return;
+    const res = parseBulkGradeText(src, snapshot.courses);
+    setBulkFormat(res.formatDetected);
+    setBulkRows(res.rows);
+    setBulkSkipped(res.skippedLines);
+  };
+
+  const handleBulkFilePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    setBulkRawText(text);
+    handleBulkParse(text);
+    e.target.value = '';
+  };
+
+  const updateBulkRow = (rowId: string, patch: Partial<BulkImportedCourseRow>) => {
+    setBulkRows((prev) =>
+      prev.map((row) => {
+        if (row.rowId !== rowId) return row;
+        const next = { ...row, ...patch };
+        const issues: string[] = [];
+        if (!next.academicYear || !next.semester) issues.push('연도/학기 누락');
+        if (!next.courseName.trim()) issues.push('과목명 누락');
+        if (next.credits === null || next.credits < 0.5 || next.credits > 12) issues.push('학점 누락/오류');
+        if (!next.grade) issues.push('성적 등급 누락/오류');
+        return { ...next, issues };
+      })
+    );
+  };
+
+  const handleCommitBulkImport = async () => {
+    if (isBulkSaving) return;
+    const validSelected = bulkRows.filter(
+      (r) =>
+        r.selected &&
+        r.issues.length === 0 &&
+        r.academicYear !== null &&
+        r.semester !== null &&
+        r.credits !== null &&
+        r.grade !== null
+    );
+    if (validSelected.length === 0) return;
+    setIsBulkSaving(true);
+    try {
+      await onAddCourses(
+        validSelected.map((r) => ({
+          academicYear: r.academicYear!,
+          semester: r.semester!,
+          courseName: r.courseName.trim(),
+          credits: r.credits!,
+          grade: r.grade!,
+          courseCategory: r.courseCategory,
+          gradeStatus: r.gradeStatus,
+          ...(r.linkAsRetake && r.potentialRetakeOfId ? { retakeOf: r.potentialRetakeOfId } : {}),
+        }))
+      );
+      setBulkRows([]);
+      setBulkSkipped([]);
+      setBulkRawText('');
+      setBulkFormat(null);
+      showToast(`${validSelected.length}개 과목이 로컬 데이터베이스에 일괄 저장되었어요.`);
+    } finally {
+      setIsBulkSaving(false);
+    }
   };
 
   // Semester chart points (confirmed terms with valid GPA)
@@ -628,6 +709,237 @@ export function MyDanitPage({
               </button>
             </div>
           </form>
+
+          {/* Bulk Grade Import (Plain Text / TSV / CSV / Semester Blocks) with Editable Preview */}
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[14px] font-bold text-[var(--primary)]">
+                  성적표 일괄 가져오기 (텍스트 · CSV · TSV)
+                </h3>
+                <p className="text-[12px] text-[var(--text-secondary)]">
+                  여러 학기 성적을 한 번에 붙여넣거나 CSV/TXT 파일을 올려 미리보기에서 수정 후 저장할 수 있습니다.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowBulkImport((v) => !v)}
+                className="min-h-[36px] rounded-xl border border-[var(--border)] bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[var(--primary)] hover:bg-[var(--accent-tint)]"
+              >
+                {showBulkImport ? '접기' : '일괄 가져오기 열기'}
+              </button>
+            </div>
+
+            {showBulkImport && (
+              <div className="space-y-3 border-t border-slate-100 pt-3">
+                <textarea
+                  rows={5}
+                  value={bulkRawText}
+                  onChange={(e) => setBulkRawText(e.target.value)}
+                  placeholder={`예시 (학기별 블록 또는 TSV/CSV):\n2026년 1학기\n전자회로 3학점 A+ 전공필수\n운영체제 3학점 B+ 전공선택\n사회봉사 2학점 P 교양선택`}
+                  className="w-full rounded-xl border border-[var(--border)] bg-white p-3 text-[13px] leading-relaxed focus:border-[var(--accent)] focus:outline-none"
+                />
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleBulkParse()}
+                    className="min-h-[38px] rounded-xl bg-[var(--primary)] px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-[var(--primary-hover)]"
+                  >
+                    미리보기 분석
+                  </button>
+                  <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--border)] bg-white px-3.5 py-1.5 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-slate-50">
+                    <Upload className="h-3.5 w-3.5" />
+                    CSV/TXT 파일 선택
+                    <input
+                      type="file"
+                      accept=".csv,.tsv,.txt,text/csv,text/plain"
+                      onChange={handleBulkFilePick}
+                      className="hidden"
+                    />
+                  </label>
+                  {bulkFormat && (
+                    <span className="text-[12px] text-[var(--text-secondary)]">
+                      감지 형식: <strong>{bulkFormat.toUpperCase()}</strong> · 분석 {bulkRows.length}건
+                      {bulkSkipped.length > 0 ? ` · 미인식 ${bulkSkipped.length}줄` : ''}
+                    </span>
+                  )}
+                </div>
+
+                {bulkRows.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-white">
+                      <table className="w-full border-collapse text-left text-[12px]">
+                        <thead>
+                          <tr className="border-b border-slate-100 bg-slate-50 text-slate-600">
+                            <th className="px-2 py-2">선택</th>
+                            <th className="px-2 py-2">연도</th>
+                            <th className="px-2 py-2">학기</th>
+                            <th className="px-2 py-2">과목명</th>
+                            <th className="px-2 py-2">학점</th>
+                            <th className="px-2 py-2">성적</th>
+                            <th className="px-2 py-2">이수구분</th>
+                            <th className="px-2 py-2">상태 / 재수강 연결</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bulkRows.map((row) => (
+                            <tr
+                              key={row.rowId}
+                              className={`border-b border-slate-50 ${
+                                row.issues.length > 0
+                                  ? 'bg-rose-50/40'
+                                  : row.isDuplicate
+                                    ? 'bg-slate-50/70'
+                                    : ''
+                              }`}
+                            >
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="checkbox"
+                                  checked={row.selected}
+                                  disabled={row.issues.length > 0}
+                                  onChange={(e) => updateBulkRow(row.rowId, { selected: e.target.checked })}
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  value={row.academicYear ?? ''}
+                                  onChange={(e) =>
+                                    updateBulkRow(row.rowId, {
+                                      academicYear: e.target.value ? Number(e.target.value) : null,
+                                    })
+                                  }
+                                  placeholder="2026"
+                                  className="w-16 rounded border border-slate-200 px-1.5 py-1"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <select
+                                  value={row.semester ?? ''}
+                                  onChange={(e) =>
+                                    updateBulkRow(row.rowId, {
+                                      semester: (e.target.value || null) as SemesterTerm | null,
+                                    })
+                                  }
+                                  className="rounded border border-slate-200 px-1 py-1"
+                                >
+                                  <option value="">선택</option>
+                                  {SEMESTER_TERMS.map((s) => (
+                                    <option key={s} value={s}>
+                                      {s}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="text"
+                                  value={row.courseName}
+                                  onChange={(e) => updateBulkRow(row.rowId, { courseName: e.target.value })}
+                                  className="w-28 rounded border border-slate-200 px-1.5 py-1"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <input
+                                  type="number"
+                                  step="0.5"
+                                  value={row.credits ?? ''}
+                                  onChange={(e) =>
+                                    updateBulkRow(row.rowId, {
+                                      credits: e.target.value ? Number(e.target.value) : null,
+                                    })
+                                  }
+                                  className="w-14 rounded border border-slate-200 px-1.5 py-1"
+                                />
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <select
+                                  value={row.grade ?? ''}
+                                  onChange={(e) =>
+                                    updateBulkRow(row.rowId, {
+                                      grade: (e.target.value || null) as LetterGrade | null,
+                                    })
+                                  }
+                                  className="rounded border border-slate-200 px-1 py-1"
+                                >
+                                  <option value="">선택</option>
+                                  {GRADES_LIST.map((g) => (
+                                    <option key={g} value={g}>
+                                      {g}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="px-2 py-1.5">
+                                <select
+                                  value={row.courseCategory}
+                                  onChange={(e) =>
+                                    updateBulkRow(row.rowId, {
+                                      courseCategory: e.target.value as CourseCategory,
+                                    })
+                                  }
+                                  className="rounded border border-slate-200 px-1 py-1"
+                                >
+                                  {COURSE_CATEGORIES.map((c) => (
+                                    <option key={c} value={c}>
+                                      {c}
+                                    </option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td className="px-2 py-1.5 space-y-1">
+                                {row.issues.length > 0 && (
+                                  <span className="inline-block rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                                    {row.issues.join(', ')}
+                                  </span>
+                                )}
+                                {row.isDuplicate && (
+                                  <span className="inline-block rounded bg-slate-200 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                                    중복 과목
+                                  </span>
+                                )}
+                                {row.potentialRetakeLabel && (
+                                  <label className="flex items-center gap-1 text-[11px] text-amber-900">
+                                    <input
+                                      type="checkbox"
+                                      checked={row.linkAsRetake}
+                                      onChange={(e) =>
+                                        updateBulkRow(row.rowId, { linkAsRetake: e.target.checked })
+                                      }
+                                    />
+                                    재수강 연결 ({row.potentialRetakeLabel})
+                                  </label>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[12px] text-[var(--text-secondary)]">
+                        ※ 재수강 연결은 사용자가 직접 체크한 항목만 적용됩니다.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={
+                          isBulkSaving ||
+                          bulkRows.filter((r) => r.selected && r.issues.length === 0).length === 0
+                        }
+                        onClick={() => void handleCommitBulkImport()}
+                        className="min-h-[38px] rounded-xl bg-[var(--primary)] px-4 py-1.5 text-[13px] font-semibold text-white hover:bg-[var(--primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        선택한 {bulkRows.filter((r) => r.selected && r.issues.length === 0).length}개 과목 일괄 저장
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
