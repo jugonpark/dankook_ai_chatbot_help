@@ -29,8 +29,8 @@ interface AnswerCardProps {
   onAskQuestion: (question: string) => void;
   onSwitchScope: (scope: AudienceScope) => void;
   onNavigateTab?: (tab: ActiveTab) => void;
-  onConfirmPersonalMutation?: () => void;
-  onCancelPersonalMutation?: () => void;
+  onConfirmPersonalMutation?: (mutationId: string) => Promise<boolean> | void;
+  onCancelPersonalMutation?: (mutationId: string) => void;
 }
 
 interface FeatureShortcut {
@@ -139,7 +139,7 @@ export function AnswerCard({
 }: AnswerCardProps) {
   const [showOriginal, setShowOriginal] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [mutationHandled, setMutationHandled] = useState<'idle' | 'confirmed' | 'cancelled'>('idle');
+  const [mutationHandled, setMutationHandled] = useState<'idle' | 'submitting' | 'confirmed' | 'cancelled' | 'error'>('idle');
 
   const lifeHits = answer.lifeItems ?? [];
   const shortcuts = getContextualShortcuts(answer);
@@ -274,14 +274,20 @@ export function AnswerCard({
                     ? 'bg-emerald-100 text-emerald-800'
                     : mutationHandled === 'cancelled'
                       ? 'bg-slate-200 text-slate-700'
-                      : 'bg-amber-200 text-amber-950'
+                      : mutationHandled === 'error'
+                        ? 'bg-rose-100 text-rose-800'
+                        : 'bg-amber-200 text-amber-950'
                 }`}
               >
                 {mutationHandled === 'confirmed'
                   ? '저장 확인 처리됨'
                   : mutationHandled === 'cancelled'
                     ? '취소됨'
-                    : '아직 저장되지 않음 · 확인 대기'}
+                    : mutationHandled === 'error'
+                      ? '저장 실패 — 다시 확인해 주세요'
+                      : mutationHandled === 'submitting'
+                        ? '저장 처리 중…'
+                        : '아직 저장되지 않음 · 확인 대기'}
               </span>
               <span className="font-semibold text-[var(--primary)]">
                 {answer.pendingPersonalMutation.summary}
@@ -358,11 +364,17 @@ export function AnswerCard({
               {onConfirmPersonalMutation && (
                 <button
                   type="button"
-                  disabled={mutationHandled !== 'idle'}
-                  onClick={() => {
-                    if (mutationHandled !== 'idle') return;
-                    setMutationHandled('confirmed');
-                    onConfirmPersonalMutation();
+                  disabled={mutationHandled !== 'idle' && mutationHandled !== 'error'}
+                  onClick={async () => {
+                    if (mutationHandled !== 'idle' && mutationHandled !== 'error') return;
+                    const mutId = answer.pendingPersonalMutation!.mutationId;
+                    setMutationHandled('submitting');
+                    try {
+                      const ok = await onConfirmPersonalMutation(mutId);
+                      setMutationHandled(ok === false ? 'error' : 'confirmed');
+                    } catch {
+                      setMutationHandled('error');
+                    }
                   }}
                   className="min-h-[38px] rounded-xl bg-[var(--primary)] px-4 py-1.5 font-semibold text-white hover:bg-[var(--primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -376,11 +388,11 @@ export function AnswerCard({
               {onCancelPersonalMutation && (
                 <button
                   type="button"
-                  disabled={mutationHandled !== 'idle'}
+                  disabled={mutationHandled !== 'idle' && mutationHandled !== 'error'}
                   onClick={() => {
-                    if (mutationHandled !== 'idle') return;
+                    if (mutationHandled !== 'idle' && mutationHandled !== 'error') return;
                     setMutationHandled('cancelled');
-                    onCancelPersonalMutation();
+                    onCancelPersonalMutation(answer.pendingPersonalMutation!.mutationId);
                   }}
                   className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-4 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                 >

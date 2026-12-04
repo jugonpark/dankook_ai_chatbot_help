@@ -8,7 +8,6 @@ import type {
   TimetableEntry,
 } from '../../types/personal';
 import {
-  calculateRequiredGradeForTarget,
   GRADE_POINTS,
   RETAKE_ELIGIBLE_GRADES,
   roundGpa,
@@ -37,6 +36,7 @@ export interface PersonalAcademicSummary {
   // Confirmed actual records only
   cumulativeGpa: number | null;
   majorGpa: number | null;
+  rawTotalQualityPoints: number; // Unrounded Σ(gradePoint * credits) for exact downstream math
   gpaCredits: number;
   majorGpaCredits: number;
   earnedCredits: number;
@@ -231,7 +231,7 @@ export function computePersonalAcademicSummary(
       ? Math.min(100, Math.round((totalEarnedCredits / targetCredits) * 100))
       : null;
 
-  // Target GPA analysis (only when user set both targetGpa and graduationTargetCredits and has confirmed GPA)
+  // Target GPA analysis using RAW unrounded quality points (zero rounding drift!)
   let targetGpaAnalysis: PersonalAcademicSummary['targetGpaAnalysis'] = null;
   if (
     profile.targetGpa !== null &&
@@ -240,8 +240,8 @@ export function computePersonalAcademicSummary(
     remainingCredits !== null &&
     remainingCredits > 0
   ) {
-    const res = calculateRequiredGradeForTarget(
-      cumulativeGpa,
+    const res = calculateRequiredGradeFromRawQP(
+      totalQualityPoints,
       totalGpaCredits,
       profile.targetGpa,
       remainingCredits
@@ -256,6 +256,7 @@ export function computePersonalAcademicSummary(
   return {
     cumulativeGpa,
     majorGpa,
+    rawTotalQualityPoints: totalQualityPoints,
     gpaCredits: totalGpaCredits,
     majorGpaCredits,
     earnedCredits: totalEarnedCredits,
@@ -310,16 +311,77 @@ const DAY_INDEX_MAP: Record<number, DayOfWeekKo> = {
   6: '토',
 };
 
-/** Returns the next upcoming class for today based on local clock */
-export function getNextClassToday(entries: TimetableEntry[], now = new Date()): TimetableEntry | null {
+/**
+ * Computes required average GPA over remainingCredits using RAW unrounded quality points
+ * so cumulative rounding never distorts the target threshold.
+ */
+export function calculateRequiredGradeFromRawQP(
+  rawQualityPoints: number,
+  currentGpaCredits: number,
+  targetGpa: number,
+  remainingCredits: number
+): { requiredGpa: number; achievable: boolean; message: string } {
+  if (remainingCredits <= 0) {
+    return {
+      requiredGpa: 0,
+      achievable: false,
+      message: '남은 평점반영 학점을 1학점 이상 입력해 주세요.',
+    };
+  }
+  const totalCredits = currentGpaCredits + remainingCredits;
+  const neededPoints = targetGpa * totalCredits - rawQualityPoints;
+  const requiredGpa = roundGpa(neededPoints / remainingCredits);
+  if (requiredGpa > 4.5) {
+    return {
+      requiredGpa,
+      achievable: false,
+      message: `남은 ${remainingCredits}학점만으로 목표 평점 ${targetGpa.toFixed(2)} 달성은 어렵습니다 (필요 평점 ${requiredGpa.toFixed(2)} > 4.50). 재수강이나 학점포기를 함께 검토해 보세요.`,
+    };
+  }
+  if (requiredGpa <= 0) {
+    return {
+      requiredGpa: 0,
+      achievable: true,
+      message: `현재 원시 평점합계 기준으로 이미 목표 평점(${targetGpa.toFixed(2)}) 달성 구간입니다.`,
+    };
+  }
+  return {
+    requiredGpa,
+    achievable: true,
+    message: `남은 ${remainingCredits}학점에서 평균 ${requiredGpa.toFixed(2)} 이상 취득하면 목표 평점 ${targetGpa.toFixed(2)} 달성이 가능합니다.`,
+  };
+}
+
+/** Filters timetable entries to the explicitly configured active term (if set) */
+export function filterTimetableByActiveTerm(
+  entries: TimetableEntry[],
+  activeTerm?: { activeAcademicYear?: number | null; activeSemester?: SemesterTerm | null }
+): TimetableEntry[] {
+  if (!activeTerm?.activeAcademicYear || !activeTerm?.activeSemester) {
+    return entries;
+  }
+  return entries.filter(
+    (e) =>
+      e.academicYear === activeTerm.activeAcademicYear &&
+      e.semester === activeTerm.activeSemester
+  );
+}
+
+/** Returns the next upcoming class for today based on local clock and optional active term */
+export function getNextClassToday(
+  entries: TimetableEntry[],
+  now = new Date(),
+  activeTerm?: { activeAcademicYear?: number | null; activeSemester?: SemesterTerm | null }
+): TimetableEntry | null {
   const dayKo = DAY_INDEX_MAP[now.getDay()];
   if (!dayKo) return null;
+  const scoped = filterTimetableByActiveTerm(entries, activeTerm);
   const nowMin = now.getHours() * 60 + now.getMinutes();
   const toMin = (hhmm: string) => {
     const [h, m] = hhmm.split(':').map(Number);
     return (h || 0) * 60 + (m || 0);
   };
-  const todayClasses = entries
+  const todayClasses = scoped
     .filter((e) => e.dayOfWeek === dayKo && toMin(e.startTime) >= nowMin)
     .sort((a, b) => toMin(a.startTime) - toMin(b.startTime));
   return todayClasses[0] ?? null;

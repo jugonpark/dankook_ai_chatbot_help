@@ -4,7 +4,10 @@ import type {
   PersonalCourseRecord,
 } from '../../types/personal';
 import type { AudienceScope, StructuredAnswer } from '../../types/regulation';
-import { computePersonalAcademicSummary } from './academicMetrics';
+import {
+  computePersonalAcademicSummary,
+  filterTimetableByActiveTerm,
+} from './academicMetrics';
 import { parseNaturalLanguageCourseCommand } from './nlCourseParser';
 import { parseNaturalLanguageScheduleCommand } from './nlScheduleParser';
 import { normalizeCourseKey, PersonalAcademicRepository } from './personalDb';
@@ -101,19 +104,86 @@ export class PersonalAgentController {
    */
   public async confirmPendingMutation(
     conversationId: string,
-    scope: AudienceScope = 'undergraduate'
+    scope: AudienceScope = 'undergraduate',
+    expectedMutationId?: string
   ): Promise<StructuredAnswer | null> {
     const pending = this.pendingMutations.get(conversationId);
-    if (!pending || this.committedMutationIds.has(pending.mutationId)) return null;
+    if (!pending) return null;
+    if (expectedMutationId && pending.mutationId !== expectedMutationId) {
+      return null;
+    }
+    if (this.committedMutationIds.has(pending.mutationId)) return null;
     // Remove and mark committed synchronously before any await to prevent duplicate execution
     this.pendingMutations.delete(conversationId);
     this.committedMutationIds.add(pending.mutationId);
 
     const t0 = performance.now();
 
+    try {
+      return await this.executeConfirmedMutation(pending, scope, t0);
+    } catch (err) {
+      // Storage failure -> rollback committed flag and rethrow so caller NEVER shows success
+      this.committedMutationIds.delete(pending.mutationId);
+      throw err;
+    }
+  }
+
+  private async executeConfirmedMutation(
+    pending: PendingCourseMutation,
+    scope: AudienceScope,
+    t0: number
+  ): Promise<StructuredAnswer | null> {
     // Schedule (Timetable / Task) mutation commit
     if (pending.scheduleMutation) {
       const sm = pending.scheduleMutation;
+      if (sm.domain === 'timetable' && sm.action === 'update' && sm.targetId && sm.timetablePatch) {
+        const { updated } = await this.repo.updateTimetableEntry(sm.targetId, sm.timetablePatch);
+        const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+        return this.buildPersonalAnswer({
+          query: '시간표 수정 확인',
+          scope,
+          goalLabel: '개인 시간표 수정 완료',
+          coreAnswer: updated
+            ? `'${updated.courseName}' 시간표를 ${updated.dayOfWeek}요일 ${updated.startTime}~${updated.endTime}${updated.room ? ` (${updated.room})` : ''}로 수정했어요.`
+            : '수정할 시간표 항목을 찾지 못했어요.',
+          steps: [
+            {
+              stepId: 'personal-tt-upd',
+              toolId: 'updateCourseRecord',
+              label: '시간표 수정 저장',
+              status: updated ? 'completed' : 'failed',
+              input: { id: sm.targetId, patch: sm.timetablePatch },
+              evidenceIds: [],
+              latencyMs,
+            },
+          ],
+          suggestedQuestions: ['내 시간표 보여줘'],
+        });
+      }
+      if (sm.domain === 'task' && sm.action === 'update' && sm.targetId && sm.taskPatch) {
+        const { updated } = await this.repo.updateTask(sm.targetId, sm.taskPatch);
+        const latencyMs = Math.max(1, Math.round(performance.now() - t0));
+        return this.buildPersonalAnswer({
+          query: '일정 수정 확인',
+          scope,
+          goalLabel: '개인 일정 수정 완료',
+          coreAnswer: updated
+            ? `'${updated.title}' 일정을 [${updated.dueDate}]로 수정 저장했어요.`
+            : '수정할 일정을 찾지 못했어요.',
+          steps: [
+            {
+              stepId: 'personal-task-upd',
+              toolId: 'updateCourseRecord',
+              label: '개인 일정 수정 저장',
+              status: updated ? 'completed' : 'failed',
+              input: { id: sm.targetId, patch: sm.taskPatch },
+              evidenceIds: [],
+              latencyMs,
+            },
+          ],
+          suggestedQuestions: ['내 과제 목록 알려줘'],
+        });
+      }
       if (sm.domain === 'timetable' && sm.action === 'add' && sm.timetableEntry) {
         const { added: entry } = await this.repo.addTimetableEntry(sm.timetableEntry);
         const latencyMs = Math.max(1, Math.round(performance.now() - t0));
@@ -308,16 +378,20 @@ export class PersonalAgentController {
 
   public cancelPendingMutation(
     conversationId: string,
-    scope: AudienceScope = 'undergraduate'
+    scope: AudienceScope = 'undergraduate',
+    expectedMutationId?: string
   ): StructuredAnswer | null {
     const pending = this.pendingMutations.get(conversationId);
     if (!pending) return null;
+    if (expectedMutationId && pending.mutationId !== expectedMutationId) {
+      return null;
+    }
     this.pendingMutations.delete(conversationId);
     return this.buildPersonalAnswer({
-      query: '성적 변경 취소',
+      query: '변경 취소',
       scope,
-      goalLabel: '성적 변경 취소',
-      coreAnswer: '요청하신 성적 변경을 취소했어요. 로컬 데이터베이스는 변경되지 않았습니다.',
+      goalLabel: '변경 요청 취소',
+      coreAnswer: '요청하신 변경을 취소했어요. 로컬 데이터베이스는 변경되지 않았습니다.',
       steps: [],
     });
   }
@@ -498,24 +572,39 @@ export class PersonalAgentController {
     // 2.5 Check natural-language timetable & task/exam commands (reads + preview-before-write mutations)
     const sched = parseNaturalLanguageScheduleCommand(trimmed, now);
     if (sched.domain !== 'none') {
+      if (sched.error) {
+        return this.buildPersonalAnswer({
+          query: trimmed,
+          scope,
+          goalLabel: '입력값 검증 오류',
+          coreAnswer: sched.error,
+          steps: [],
+        });
+      }
+
       const tSched = performance.now();
       const snap = await this.repo.loadSnapshot();
       const latencyMs = Math.max(1, Math.round(performance.now() - tSched));
+      const activeTermTimetable = filterTimetableByActiveTerm(snap.timetable, snap.profile);
 
       if (sched.domain === 'timetable') {
         if (sched.action === 'read_today') {
           const todayKo = KO_DAYS[now.getDay()];
-          const todays = snap.timetable
+          const todays = activeTermTimetable
             .filter((e) => e.dayOfWeek === todayKo)
             .sort((a, b) => a.startTime.localeCompare(b.startTime));
+          const termLabel =
+            snap.profile.activeAcademicYear && snap.profile.activeSemester
+              ? ` (${snap.profile.activeAcademicYear}년 ${snap.profile.activeSemester} 기준)`
+              : '';
           return this.buildPersonalAnswer({
             query: trimmed,
             scope,
             goalLabel: `오늘(${todayKo}요일) 시간표 조회`,
             coreAnswer:
               todays.length > 0
-                ? `오늘(${todayKo}요일) 등록된 수업은 총 ${todays.length}개예요: ${todays.map((e) => `${e.startTime}~${e.endTime} ${e.courseName}${e.room ? `(${e.room})` : ''}`).join(', ')}.`
-                : `오늘(${todayKo}요일) MY 단잇에 등록된 수업이 없어요.`,
+                ? `오늘(${todayKo}요일)${termLabel} 등록된 수업은 총 ${todays.length}개예요: ${todays.map((e) => `${e.startTime}~${e.endTime} ${e.courseName}${e.room ? `(${e.room})` : ''}`).join(', ')}.`
+                : `오늘(${todayKo}요일)${termLabel} MY 단잇에 등록된 수업이 없어요.`,
             steps: [
               {
                 stepId: 'read-tt-today',
@@ -534,7 +623,7 @@ export class PersonalAgentController {
         if (sched.action === 'read_next') {
           const todayKo = KO_DAYS[now.getDay()];
           const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-          const upcoming = snap.timetable
+          const upcoming = activeTermTimetable
             .filter((e) => e.dayOfWeek === todayKo && e.startTime > hhmm)
             .sort((a, b) => a.startTime.localeCompare(b.startTime));
           const next = upcoming[0];
@@ -566,8 +655,8 @@ export class PersonalAgentController {
             scope,
             goalLabel: '내 시간표 전체 조회',
             coreAnswer:
-              snap.timetable.length > 0
-                ? `등록된 수업은 총 ${snap.timetable.length}개예요: ${snap.timetable.map((e) => `${e.dayOfWeek} ${e.startTime}~${e.endTime} ${e.courseName}${e.room ? `(${e.room})` : ''}`).join(' / ')}.`
+              activeTermTimetable.length > 0
+                ? `등록된 수업은 총 ${activeTermTimetable.length}개예요: ${activeTermTimetable.map((e) => `${e.academicYear}-${e.semester} ${e.dayOfWeek} ${e.startTime}~${e.endTime} ${e.courseName}${e.room ? `(${e.room})` : ''}`).join(' / ')}.`
                 : '아직 MY 단잇에 등록된 시간표가 없어요. 예: "월요일 09:00~10:30 전자회로 공학관 301호 시간표 등록해줘"',
             steps: [
               {
@@ -595,6 +684,16 @@ export class PersonalAgentController {
               suggestedQuestions: ['월요일 09:00~10:30 전자회로 공학관 301호 시간표 등록해줘'],
             });
           }
+          if (sched.missingDayOfWeek) {
+            return this.buildPersonalAnswer({
+              query: trimmed,
+              scope,
+              goalLabel: '시간표 등록 — 요일 확인',
+              coreAnswer:
+                '수업 요일(월~토)이 누락되어 임의로 요일을 지정하지 않았어요. 요일을 함께 알려주세요. 예: "수요일 09:00~10:30 전자회로 시간표 등록해줘"',
+              steps: [],
+            });
+          }
           if (!sched.courseName || !sched.dayOfWeek || !sched.startTime || !sched.endTime) {
             return this.buildPersonalAnswer({
               query: trimmed,
@@ -606,8 +705,12 @@ export class PersonalAgentController {
             });
           }
           const entry = {
-            academicYear: sched.academicYear ?? now.getFullYear(),
-            semester: sched.semester ?? (now.getMonth() + 1 <= 7 ? '1학기' : '2학기'),
+            academicYear:
+              sched.academicYear ?? snap.profile.activeAcademicYear ?? now.getFullYear(),
+            semester:
+              sched.semester ??
+              snap.profile.activeSemester ??
+              (now.getMonth() + 1 <= 7 ? '1학기' : '2학기'),
             courseName: sched.courseName,
             dayOfWeek: sched.dayOfWeek,
             startTime: sched.startTime,
@@ -615,9 +718,9 @@ export class PersonalAgentController {
             room: sched.room,
           };
           const pending: PendingCourseMutation = {
-            mutationId: `mut-tt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            mutationId: this.nextMutationId('mut-tt'),
             action: 'add',
-            summary: `${entry.dayOfWeek}요일 ${entry.startTime}~${entry.endTime} '${entry.courseName}'${entry.room ? ` (${entry.room})` : ''} 시간표 등록 예정`,
+            summary: `${entry.academicYear}년 ${entry.semester} ${entry.dayOfWeek}요일 ${entry.startTime}~${entry.endTime} '${entry.courseName}'${entry.room ? ` (${entry.room})` : ''} 시간표 등록 예정`,
             courses: [],
             scheduleMutation: {
               domain: 'timetable',
@@ -640,11 +743,14 @@ export class PersonalAgentController {
           });
         }
 
-        if (sched.action === 'delete' && sched.courseName) {
-          const matched = snap.timetable.find((e) =>
-            e.courseName.toLowerCase().includes(sched.courseName!.toLowerCase())
+        if (sched.action === 'update' && sched.courseName) {
+          const matches = snap.timetable.filter(
+            (e) =>
+              e.courseName.toLowerCase().includes(sched.courseName!.toLowerCase()) &&
+              (!sched.academicYear || e.academicYear === sched.academicYear) &&
+              (!sched.semester || e.semester === sched.semester)
           );
-          if (!matched) {
+          if (matches.length === 0) {
             return this.buildPersonalAnswer({
               query: trimmed,
               scope,
@@ -653,9 +759,96 @@ export class PersonalAgentController {
               steps: [],
             });
           }
+          if (matches.length > 1) {
+            const listStr = matches
+              .map((m) => `${m.academicYear}-${m.semester} ${m.dayOfWeek} ${m.startTime}~${m.endTime} ${m.courseName}`)
+              .join(', ');
+            return this.buildPersonalAnswer({
+              query: trimmed,
+              scope,
+              goalLabel: '수정 대상 선택 필요',
+              coreAnswer: `'${sched.courseName}' 수업이 ${matches.length}건 등록되어 있어요 (${listStr}). 연도·학기 또는 요일을 함께 지정해 주세요.`,
+              steps: [],
+            });
+          }
+          const matched = matches[0];
+          const patch = {
+            ...(sched.dayOfWeek ? { dayOfWeek: sched.dayOfWeek } : {}),
+            ...(sched.startTime && sched.endTime
+              ? { startTime: sched.startTime, endTime: sched.endTime }
+              : {}),
+            ...(sched.room ? { room: sched.room } : {}),
+          };
+          if (Object.keys(patch).length === 0) {
+            return this.buildPersonalAnswer({
+              query: trimmed,
+              scope,
+              goalLabel: '수정할 항목 누락',
+              coreAnswer: '변경할 요일, 시각(HH:MM~HH:MM), 또는 강의실을 함께 입력해 주세요.',
+              steps: [],
+            });
+          }
+          const pending: PendingCourseMutation = {
+            mutationId: this.nextMutationId('mut-tt-upd'),
+            action: 'update',
+            summary: `'${matched.courseName}' (${matched.dayOfWeek} ${matched.startTime}~${matched.endTime}) 시간표 수정 예정`,
+            courses: [],
+            scheduleMutation: {
+              domain: 'timetable',
+              action: 'update',
+              targetId: matched.id,
+              targetLabel: matched.courseName,
+              timetablePatch: patch,
+            },
+            duplicates: [],
+            warnings: [],
+            createdAt: Date.now(),
+          };
+          this.pendingMutations.set(conversationId, pending);
+          return this.buildPersonalAnswer({
+            query: trimmed,
+            scope,
+            goalLabel: '시간표 수정 미리보기 (저장 전 확인)',
+            coreAnswer: `${pending.summary}이에요. 적용하시려면 [로컬 저장 확인]을 눌러 주세요.`,
+            steps: [],
+            pendingMutation: pending,
+            suggestedQuestions: ['확인', '취소'],
+          });
+        }
+
+        if (sched.action === 'delete' && sched.courseName) {
+          const matches = snap.timetable.filter(
+            (e) =>
+              e.courseName.toLowerCase().includes(sched.courseName!.toLowerCase()) &&
+              (!sched.dayOfWeek || e.dayOfWeek === sched.dayOfWeek) &&
+              (!sched.academicYear || e.academicYear === sched.academicYear) &&
+              (!sched.semester || e.semester === sched.semester)
+          );
+          if (matches.length === 0) {
+            return this.buildPersonalAnswer({
+              query: trimmed,
+              scope,
+              goalLabel: '시간표 조회 결과 없음',
+              coreAnswer: `'${sched.courseName}' 수업을 MY 단잇 시간표에서 찾지 못했어요.`,
+              steps: [],
+            });
+          }
+          if (matches.length > 1) {
+            const listStr = matches
+              .map((m) => `${m.academicYear}-${m.semester} ${m.dayOfWeek}요일 ${m.startTime}~${m.endTime} ${m.courseName}`)
+              .join(', ');
+            return this.buildPersonalAnswer({
+              query: trimmed,
+              scope,
+              goalLabel: '삭제 대상 선택 필요',
+              coreAnswer: `'${sched.courseName}' 수업이 ${matches.length}건 있어요 (${listStr}). 오삭제를 막기 위해 요일이나 학기를 함께 지정해 주세요. 예: "수요일 ${sched.courseName} 시간표 삭제해줘"`,
+              steps: [],
+            });
+          }
+          const matched = matches[0];
           const label = `${matched.dayOfWeek} ${matched.startTime}~${matched.endTime} ${matched.courseName}`;
           const pending: PendingCourseMutation = {
-            mutationId: `mut-tt-del-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            mutationId: this.nextMutationId('mut-tt-del'),
             action: 'delete',
             summary: `'${label}' 시간표 삭제 예정`,
             courses: [],
@@ -736,7 +929,7 @@ export class PersonalAgentController {
             );
           }
           const pending: PendingCourseMutation = {
-            mutationId: `mut-task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            mutationId: this.nextMutationId('mut-task'),
             action: 'add',
             summary: `[${taskItem.dueDate}] '${taskItem.title}' 개인 일정 등록 예정`,
             courses: [],
@@ -761,16 +954,16 @@ export class PersonalAgentController {
           });
         }
 
-        if ((sched.action === 'complete' || sched.action === 'delete') && sched.title) {
+        if (sched.action === 'update' && sched.title) {
           const targetNorm = sched.title.toLowerCase().replace(/\s*(?:과제|시험|일정)$/g, '').trim();
-          const matched = snap.tasks.find((t) => {
+          const matches = snap.tasks.filter((t) => {
             const titleNorm = t.title.toLowerCase();
             return (
               titleNorm.includes(sched.title!.toLowerCase()) ||
               (targetNorm.length > 0 && (titleNorm.includes(targetNorm) || targetNorm.includes(titleNorm)))
             );
           });
-          if (!matched) {
+          if (matches.length === 0) {
             return this.buildPersonalAnswer({
               query: trimmed,
               scope,
@@ -779,8 +972,87 @@ export class PersonalAgentController {
               steps: [],
             });
           }
+          if (matches.length > 1) {
+            const listStr = matches.map((m) => `[${m.dueDate}] ${m.title}`).join(', ');
+            return this.buildPersonalAnswer({
+              query: trimmed,
+              scope,
+              goalLabel: '수정 대상 선택 필요',
+              coreAnswer: `일치하는 일정이 ${matches.length}건 있어요 (${listStr}). 정확한 제목을 지정해 주세요.`,
+              steps: [],
+            });
+          }
+          if (!sched.dueDate) {
+            return this.buildPersonalAnswer({
+              query: trimmed,
+              scope,
+              goalLabel: '수정할 마감일 누락',
+              coreAnswer: '변경할 새 마감일(예: 2026-04-25)을 함께 알려주세요.',
+              steps: [],
+            });
+          }
+          const matched = matches[0];
           const pending: PendingCourseMutation = {
-            mutationId: `mut-task-${sched.action}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            mutationId: this.nextMutationId('mut-task-upd'),
+            action: 'update',
+            summary: `'${matched.title}' 마감일을 ${matched.dueDate} → ${sched.dueDate}로 수정 예정`,
+            courses: [],
+            scheduleMutation: {
+              domain: 'task',
+              action: 'update',
+              targetId: matched.id,
+              targetLabel: matched.title,
+              taskPatch: { dueDate: sched.dueDate },
+            },
+            duplicates: [],
+            warnings: sched.relativeDateUsed
+              ? [`상대 날짜("${sched.relativeDateUsed}")를 ${sched.dueDate}로 계산했습니다.`]
+              : [],
+            createdAt: Date.now(),
+          };
+          this.pendingMutations.set(conversationId, pending);
+          return this.buildPersonalAnswer({
+            query: trimmed,
+            scope,
+            goalLabel: '일정 수정 미리보기 (저장 전 확인)',
+            coreAnswer: `${pending.summary}이에요. 적용하시려면 [로컬 저장 확인]을 눌러 주세요.`,
+            steps: [],
+            pendingMutation: pending,
+            suggestedQuestions: ['확인', '취소'],
+          });
+        }
+
+        if ((sched.action === 'complete' || sched.action === 'delete') && sched.title) {
+          const targetNorm = sched.title.toLowerCase().replace(/\s*(?:과제|시험|일정)$/g, '').trim();
+          const matches = snap.tasks.filter((t) => {
+            const titleNorm = t.title.toLowerCase();
+            const titleMatch =
+              titleNorm.includes(sched.title!.toLowerCase()) ||
+              (targetNorm.length > 0 && (titleNorm.includes(targetNorm) || targetNorm.includes(titleNorm)));
+            return titleMatch && (!sched.dueDate || t.dueDate === sched.dueDate);
+          });
+          if (matches.length === 0) {
+            return this.buildPersonalAnswer({
+              query: trimmed,
+              scope,
+              goalLabel: '개인 일정 조회 결과 없음',
+              coreAnswer: `'${sched.title}' 일정을 MY 단잇 목록에서 찾지 못했어요.`,
+              steps: [],
+            });
+          }
+          if (matches.length > 1) {
+            const listStr = matches.map((m) => `[${m.dueDate}] ${m.title}`).join(', ');
+            return this.buildPersonalAnswer({
+              query: trimmed,
+              scope,
+              goalLabel: '대상 일정 선택 필요',
+              coreAnswer: `일치하는 일정이 ${matches.length}건 있어요 (${listStr}). 날짜나 정확한 제목을 함께 지정해 주세요.`,
+              steps: [],
+            });
+          }
+          const matched = matches[0];
+          const pending: PendingCourseMutation = {
+            mutationId: this.nextMutationId(`mut-task-${sched.action}`),
             action: sched.action,
             summary:
               sched.action === 'complete'
@@ -848,11 +1120,15 @@ export class PersonalAgentController {
       const names = best.selectedCourses
         .map((c) => `${c.courseName}(${c.grade}, ${c.credits}학점)`)
         .join(', ');
+      const waiverGpaText =
+        best.waiverComparison.waiverAfterGpa !== null
+          ? `${best.waiverComparison.waiverAfterGpa.toFixed(2)} (${(best.waiverComparison.waiverDeltaGpa ?? 0) >= 0 ? '+' : ''}${(best.waiverComparison.waiverDeltaGpa ?? 0).toFixed(2)})`
+          : '산정 불가(남은 평점학점 0)';
       return this.buildPersonalAnswer({
         query: trimmed,
         scope,
         goalLabel: '결정론적 재수강 전략 및 학점포기 비교',
-        coreAnswer: `한 학기 최대 6학점 제한 내 최적 재수강 조합은 ${names} (총 ${best.totalCredits}학점)입니다. 모두 A(4.0) 취득 시 예상 평점은 ${best.beforeGpa.toFixed(2)} → ${best.afterGpa.toFixed(2)} (+${best.deltaGpa.toFixed(2)})이며, 동일 과목을 학점포기할 경우 평점은 ${best.waiverComparison.waiverAfterGpa.toFixed(2)} (${best.waiverComparison.waiverDeltaGpa >= 0 ? '+' : ''}${best.waiverComparison.waiverDeltaGpa.toFixed(2)})이지만 취득학점이 ${best.waiverComparison.waiverEarnedCreditsDelta}학점 감소합니다.`,
+        coreAnswer: `한 학기 최대 6학점 제한 내 최적 재수강 조합은 ${names} (총 ${best.totalCredits}학점)입니다. 모두 A(4.0) 취득 시 예상 평점은 ${best.beforeGpa.toFixed(2)} → ${best.afterGpa.toFixed(2)} (+${best.deltaGpa.toFixed(2)})이며, 동일 과목을 학점포기할 경우 평점은 ${waiverGpaText}이지만 취득학점이 ${best.waiverComparison.waiverEarnedCreditsDelta}학점 감소합니다.`,
         card: {
           kind: 'gpa_analysis',
           title: '재수강 최적 조합 vs 학점포기 비교 (결정론적 계산)',
@@ -866,7 +1142,7 @@ export class PersonalAgentController {
             },
             {
               label: '동일 과목 학점포기 시 평점',
-              value: `${best.waiverComparison.waiverAfterGpa.toFixed(2)} (${best.waiverComparison.waiverDeltaGpa >= 0 ? '+' : ''}${best.waiverComparison.waiverDeltaGpa.toFixed(2)})`,
+              value: waiverGpaText,
             },
             {
               label: '학점포기 시 취득학점 변화',

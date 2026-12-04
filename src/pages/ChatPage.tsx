@@ -15,6 +15,7 @@ import { AnswerCard } from '../components/Chat/AnswerCard';
 import { ChatComposer } from '../components/Chat/ChatComposer';
 import type { ActiveTab } from '../components/Layout/Sidebar';
 import {
+  filterTimetableByActiveTerm,
   getNextClassToday,
   type PersonalAcademicSummary,
 } from '../services/personal/academicMetrics';
@@ -46,8 +47,8 @@ interface ChatPageProps {
   onOpenArticle: (article: Article) => void;
   onNavigateTab: (tab: ActiveTab) => void;
   onOpenSettings: () => void;
-  onConfirmPersonalMutation?: () => void;
-  onCancelPersonalMutation?: () => void;
+  onConfirmPersonalMutation?: (mutationId: string) => Promise<boolean> | void;
+  onCancelPersonalMutation?: (mutationId: string) => void;
 }
 
 type PromptIconKind = 'rule' | 'calc' | 'benefit' | 'grad' | 'career' | 'admin';
@@ -164,10 +165,15 @@ export function ChatPage({
     const now = new Date();
     const todayKo = (['일', '월', '화', '수', '목', '금', '토'] as const)[now.getDay()];
     const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const todayClasses = (personalSnapshot?.timetable ?? [])
+    const scopedTimetable = personalSnapshot
+      ? filterTimetableByActiveTerm(personalSnapshot.timetable, personalSnapshot.profile)
+      : [];
+    const todayClasses = scopedTimetable
       .filter((e) => e.dayOfWeek === todayKo)
       .sort((a, b) => a.startTime.localeCompare(b.startTime));
-    const nextClass = personalSnapshot ? getNextClassToday(personalSnapshot.timetable, now) : null;
+    const nextClass = personalSnapshot
+      ? getNextClassToday(personalSnapshot.timetable, now, personalSnapshot.profile)
+      : null;
     const openTasks = (personalSnapshot?.tasks ?? [])
       .filter((t) => !t.completed)
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate))

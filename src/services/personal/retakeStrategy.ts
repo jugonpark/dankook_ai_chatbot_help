@@ -28,8 +28,8 @@ export interface RetakeCombinationStrategy {
   deltaGpa: number;
   earnedCreditsChange: number;
   waiverComparison: {
-    waiverAfterGpa: number;
-    waiverDeltaGpa: number;
+    waiverAfterGpa: number | null; // null if all gpaCredits would be waived
+    waiverDeltaGpa: number | null;
     waiverEarnedCreditsDelta: number;
   };
 }
@@ -45,8 +45,11 @@ export interface RetakeStrategyReport {
 }
 
 /**
- * Deterministic combinatorial retake optimizer grounded in 학칙 시행세칙 제7조 (C+ 이하, 학기 최대 6학점, 최고 A 상한)
- * and 제7조의3 (학점포기 총 6학점, 취득학점 차감). Zero LLM arithmetic!
+ * Deterministic 0/1 Knapsack DP retake optimizer over ALL C+ or below candidates
+ * grounded in 학칙 시행세칙 제7조 (C+ 이하, 한 학기 최대 6학점, 최고 A=4.0 상한)
+ * and 제7조의3 (학점포기 총 6학점, 취득학점 차감).
+ * - Uses RAW unrounded quality points (zero cumulative rounding drift).
+ * - Scales cleanly to 12+ / 50+ candidates in < 0.5ms using half-credit integer capacity.
  */
 export function computeDeterministicRetakeStrategy(
   courses: PersonalCourseRecord[],
@@ -57,11 +60,13 @@ export function computeDeterministicRetakeStrategy(
 
   const officialCaveats = [
     '학칙 시행세칙 제7조: C+ 이하 과목만 동일과목 재수강 가능, 한 학기 최대 6학점, 최고 성적 A(4.0) 이하.',
+    '학칙 시행세칙 제7조의3: 학점포기는 4학기 이상 이수 후 통산 6학점(W 표기) 가능하며 취득학점이 차감됩니다(일부 단과대 제외).',
     '학사학위취득유예 상태에서는 재수강과 학점포기 모두 불가합니다.',
     '실제 다음 학기 과목 개설 여부 및 수강신청 가능 여부는 단국대 포털 강의시간표에서 확인해야 합니다.',
   ];
   const assumptions = [
     '시뮬레이션 가정: 재수강 시 최고 상한인 A(4.0) 취득을 가정했습니다.',
+    '원시 평점합계(반올림 전 Σ 평점×학점) 기준으로 전체 재수강 후보를 동적 계획법(DP)으로 최적화했습니다.',
     '사용자 입력 자체 관리 성적(확정 과목) 기준이며, 공식 포털 성적과 다를 수 있습니다.',
   ];
 
@@ -79,14 +84,15 @@ export function computeDeterministicRetakeStrategy(
 
   const baseGpa = summary.cumulativeGpa;
   const baseCredits = summary.gpaCredits;
-  const baseQP = baseGpa * baseCredits;
+  // Raw unrounded quality points — eliminates rounding drift!
+  const baseRawQP = summary.rawTotalQualityPoints;
 
-  // 1. Individual course ΔGPA impact
+  // 1. Individual course ΔGPA impact over ALL candidates
   const individualImpacts: CourseRetakeImpact[] = candidates
     .map((c) => {
       const oldPt = c.grade === 'P' || c.grade === 'NP' ? 0 : GRADE_POINTS[c.grade];
       const gainQP = (RETAKE_MAX_GRADE_POINT - oldPt) * c.credits;
-      const afterGpa = roundGpa((baseQP + gainQP) / baseCredits);
+      const afterGpa = roundGpa((baseRawQP + gainQP) / baseCredits);
       return {
         course: c,
         currentGradePoint: oldPt,
@@ -97,62 +103,81 @@ export function computeDeterministicRetakeStrategy(
     })
     .sort((a, b) => b.deltaGpa - a.deltaGpa || b.earnedCreditsChange - a.earnedCreditsChange);
 
-  // 2. Exact subset optimization for <= 6 credits per semester (capped to top 12 candidates for instant <1ms runtime)
-  const pool = individualImpacts.slice(0, 12);
-  let bestSubset: CourseRetakeImpact[] = [];
-  let bestAfterGpa = baseGpa;
-  let bestEarnedDelta = 0;
+  // 2. Exact 0/1 Knapsack DP over ALL candidates (capacity in 0.5-credit units: 6.0 -> 12)
+  const maxUnits = Math.round(RETAKE_MAX_CREDITS_PER_SEMESTER * 2);
+  interface DpState {
+    gainQP: number;
+    earnedDelta: number;
+    items: CourseRetakeImpact[];
+  }
+  const dp: Array<DpState | null> = Array(maxUnits + 1).fill(null);
+  dp[0] = { gainQP: 0, earnedDelta: 0, items: [] };
 
-  const totalSubsets = 1 << pool.length;
-  for (let mask = 1; mask < totalSubsets; mask++) {
-    let subCredits = 0;
-    let subGainQP = 0;
-    let subEarned = 0;
-    const picked: CourseRetakeImpact[] = [];
+  for (const item of individualImpacts) {
+    const units = Math.round(item.course.credits * 2);
+    if (units <= 0 || units > maxUnits) continue;
+    const itemGainQP = (RETAKE_MAX_GRADE_POINT - item.currentGradePoint) * item.course.credits;
 
-    for (let i = 0; i < pool.length; i++) {
-      if ((mask & (1 << i)) !== 0) {
-        const item = pool[i];
-        subCredits += item.course.credits;
-        if (subCredits > RETAKE_MAX_CREDITS_PER_SEMESTER) break;
-        subGainQP += (RETAKE_MAX_GRADE_POINT - item.currentGradePoint) * item.course.credits;
-        subEarned += item.earnedCreditsChange;
-        picked.push(item);
+    for (let u = maxUnits; u >= units; u--) {
+      const prev = dp[u - units];
+      if (!prev) continue;
+      const candGain = prev.gainQP + itemGainQP;
+      const candEarned = prev.earnedDelta + item.earnedCreditsChange;
+      const cur = dp[u];
+      if (
+        !cur ||
+        candGain > cur.gainQP + 1e-9 ||
+        (Math.abs(candGain - cur.gainQP) <= 1e-9 && candEarned > cur.earnedDelta)
+      ) {
+        dp[u] = {
+          gainQP: candGain,
+          earnedDelta: candEarned,
+          items: [...prev.items, item],
+        };
       }
     }
+  }
 
-    if (subCredits === 0 || subCredits > RETAKE_MAX_CREDITS_PER_SEMESTER) continue;
-    const afterGpa = roundGpa((baseQP + subGainQP) / baseCredits);
+  let bestState: DpState | null = null;
+  for (let u = 1; u <= maxUnits; u++) {
+    const st = dp[u];
+    if (!st || st.items.length === 0) continue;
     if (
-      afterGpa > bestAfterGpa ||
-      (afterGpa === bestAfterGpa && subEarned > bestEarnedDelta)
+      !bestState ||
+      st.gainQP > bestState.gainQP + 1e-9 ||
+      (Math.abs(st.gainQP - bestState.gainQP) <= 1e-9 && st.earnedDelta > bestState.earnedDelta)
     ) {
-      bestAfterGpa = afterGpa;
-      bestEarnedDelta = subEarned;
-      bestSubset = picked;
+      bestState = st;
     }
   }
 
   let bestSemesterCombination: RetakeCombinationStrategy | null = null;
-  if (bestSubset.length > 0) {
+  if (bestState && bestState.items.length > 0) {
+    const bestSubset = bestState.items;
     const totalCredits = bestSubset.reduce((s, x) => s + x.course.credits, 0);
+    const afterGpa = roundGpa((baseRawQP + bestState.gainQP) / baseCredits);
+
+    // Waiver comparison using RAW QP
     const removedQP = bestSubset.reduce((s, x) => s + x.currentGradePoint * x.course.credits, 0);
-    const remainDenom = Math.max(1, baseCredits - totalCredits);
-    const waiverAfterGpa = roundGpa((baseQP - removedQP) / remainDenom);
-    const waiverEarnedDelta = -bestSubset
+    const remainDenom = baseCredits - totalCredits;
+    const waiverAfterGpa = remainDenom > 0 ? roundGpa((baseRawQP - removedQP) / remainDenom) : null;
+    const waiverDeltaGpa = waiverAfterGpa !== null ? roundGpa(waiverAfterGpa - baseGpa) : null;
+    // F courses had 0 earned credits, so waiving them does not subtract earned credits
+    const nonFEarnedCredits = bestSubset
       .filter((x) => x.course.grade !== 'F')
       .reduce((s, x) => s + x.course.credits, 0);
+    const waiverEarnedDelta = nonFEarnedCredits === 0 ? 0 : -nonFEarnedCredits;
 
     bestSemesterCombination = {
       selectedCourses: bestSubset.map((x) => x.course),
       totalCredits,
       beforeGpa: baseGpa,
-      afterGpa: bestAfterGpa,
-      deltaGpa: roundGpa(bestAfterGpa - baseGpa),
-      earnedCreditsChange: bestEarnedDelta,
+      afterGpa,
+      deltaGpa: roundGpa(afterGpa - baseGpa),
+      earnedCreditsChange: bestState.earnedDelta,
       waiverComparison: {
         waiverAfterGpa,
-        waiverDeltaGpa: roundGpa(waiverAfterGpa - baseGpa),
+        waiverDeltaGpa,
         waiverEarnedCreditsDelta: waiverEarnedDelta,
       },
     };

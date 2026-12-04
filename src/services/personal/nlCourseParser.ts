@@ -75,6 +75,17 @@ const DELETE_TRIGGER_RE = /(?:삭제|지워|제거)(?:해\s*줘|해줘|해\s*주
  */
 export function parseNaturalLanguageCourseCommand(rawQuery: string): NLCourseParseResult {
   const query = rawQuery.trim();
+  // Never hijack timetable or task/exam commands (handled by nlScheduleParser)
+  if (/시간표|과제|중간고사|기말고사|개인\s*일정/.test(query)) {
+    return {
+      intent: 'none',
+      academicYear: null,
+      semester: null,
+      missingSemester: false,
+      courses: [],
+      errors: [],
+    };
+  }
   const { year, semester } = parseSemesterHeader(query);
   const globalStatus = parseGradeStatus(query);
 

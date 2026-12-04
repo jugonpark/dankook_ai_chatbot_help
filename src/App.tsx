@@ -212,6 +212,9 @@ export default function App() {
   const handleCancelSearch = () => {
     requestTokenRef.current++;
     cancelGeneration();
+    if (activeSessionId) {
+      personal.clearChatMutationSession(activeSessionId);
+    }
     setIsSearching(false);
   };
 
@@ -240,6 +243,7 @@ export default function App() {
         onSelectSession={selectSession}
         onDeleteSession={(id) => {
           resetConversation(id);
+          personal.clearChatMutationSession(id);
           deleteSession(id);
         }}
         onTogglePinSession={togglePinSession}
@@ -289,25 +293,40 @@ export default function App() {
               onOpenArticle={handleOpenArticle}
               onNavigateTab={setActiveTab}
               onOpenSettings={() => setSettingsOpen(true)}
-              onConfirmPersonalMutation={async () => {
-                if (!activeSessionId) return;
-                const res = await personal.confirmChatMutation(activeSessionId, scope);
-                if (res) {
+              onConfirmPersonalMutation={async (mutationId) => {
+                if (!activeSessionId) return false;
+                try {
+                  const res = await personal.confirmChatMutation(activeSessionId, scope, mutationId);
+                  if (res) {
+                    appendMessages(activeSessionId, [
+                      {
+                        id: `a-${Date.now()}`,
+                        role: 'assistant',
+                        text: res.coreAnswer,
+                        timestamp: Date.now(),
+                        scope,
+                        answer: res,
+                      },
+                    ]);
+                    return true;
+                  }
+                  return false;
+                } catch (err) {
                   appendMessages(activeSessionId, [
                     {
-                      id: `a-${Date.now()}`,
+                      id: `e-${Date.now()}`,
                       role: 'assistant',
-                      text: res.coreAnswer,
+                      text: `로컬 저장소 저장에 실패했습니다: ${err instanceof Error ? err.message : String(err)}. 기존 데이터는 변경되지 않았습니다.`,
                       timestamp: Date.now(),
                       scope,
-                      answer: res,
                     },
                   ]);
+                  return false;
                 }
               }}
-              onCancelPersonalMutation={() => {
+              onCancelPersonalMutation={(mutationId) => {
                 if (!activeSessionId) return;
-                const res = personal.cancelChatMutation(activeSessionId, scope);
+                const res = personal.cancelChatMutation(activeSessionId, scope, mutationId);
                 if (res) {
                   appendMessages(activeSessionId, [
                     {
@@ -378,7 +397,12 @@ export default function App() {
             )}
 
             {activeTab === 'gpa' && (
-              <GpaSimulatorPage articleMap={articleMap} onOpenArticle={handleOpenArticle} />
+              <GpaSimulatorPage
+                articleMap={articleMap}
+                onOpenArticle={handleOpenArticle}
+                personalSnapshot={personal.snapshot}
+                personalSummary={personal.summary}
+              />
             )}
 
             {activeTab === 'guides' && (

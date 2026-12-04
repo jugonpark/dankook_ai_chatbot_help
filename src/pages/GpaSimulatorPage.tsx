@@ -3,18 +3,25 @@ import { AlertTriangle, Calculator, Plus, RefreshCw, Scale, Target, Trash2 } fro
 import {
   calculateGpa,
   calculateNextSemesterGpa,
-  calculateRequiredGradeForTarget,
+  GRADE_POINTS,
   RETAKE_ELIGIBLE_GRADES,
   simulateCreditWaiver,
   simulateRetake,
   type CourseItem,
   type LetterGrade,
 } from '../services/gpaCalculator';
+import {
+  calculateRequiredGradeFromRawQP,
+  type PersonalAcademicSummary,
+} from '../services/personal/academicMetrics';
+import type { PersonalAcademicSnapshot } from '../types/personal';
 import type { Article } from '../types/regulation';
 
 interface GpaSimulatorPageProps {
   articleMap: Map<string, Article>;
   onOpenArticle: (article: Article) => void;
+  personalSnapshot?: PersonalAcademicSnapshot;
+  personalSummary?: PersonalAcademicSummary;
 }
 
 const ALL_GRADES: LetterGrade[] = ['A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F', 'P', 'NP'];
@@ -30,10 +37,18 @@ const INITIAL_COURSES: CourseItem[] = [
 
 type SimTab = 'overall' | 'target' | 'retake' | 'waiver';
 
-export function GpaSimulatorPage({ articleMap, onOpenArticle }: GpaSimulatorPageProps) {
+export function GpaSimulatorPage({
+  articleMap,
+  onOpenArticle,
+  personalSnapshot,
+  personalSummary,
+}: GpaSimulatorPageProps) {
   const [tab, setTab] = useState<SimTab>('overall');
+  const [dataSource, setDataSource] = useState<'sample' | 'personal'>('sample');
   const [courses, setCourses] = useState<CourseItem[]>(INITIAL_COURSES);
-  const [gradRequiredCredits, setGradRequiredCredits] = useState(130);
+  const [gradRequiredCredits, setGradRequiredCredits] = useState<number | null>(
+    personalSnapshot?.profile.graduationTargetCredits ?? null
+  );
 
   // Target & Next semester state
   const [nextCredits, setNextCredits] = useState(18);
@@ -55,6 +70,46 @@ export function GpaSimulatorPage({ articleMap, onOpenArticle }: GpaSimulatorPage
 
   const summary = useMemo(() => calculateGpa(courses), [courses]);
 
+  const rawQualityPoints = useMemo(
+    () =>
+      courses.reduce((sum, c) => {
+        if (c.grade === 'P' || c.grade === 'NP') return sum;
+        return sum + GRADE_POINTS[c.grade] * c.credits;
+      }, 0),
+    [courses]
+  );
+
+  const loadFromMyDanit = () => {
+    if (!personalSnapshot || !personalSummary) return;
+    const superseded = new Set(personalSummary.supersededCourseIds);
+    const activeConfirmed = personalSnapshot.courses
+      .filter((c) => c.gradeStatus === 'confirmed' && !superseded.has(c.id))
+      .map<CourseItem>((c) => ({
+        id: c.id,
+        name: `${c.courseName} (${c.academicYear}-${c.semester})`,
+        credits: c.credits,
+        grade: c.grade,
+      }));
+    if (activeConfirmed.length === 0) return;
+    setCourses(activeConfirmed);
+    setDataSource('personal');
+    setRetakeSelections({});
+    setWaiveIds([]);
+    if (personalSnapshot.profile.graduationTargetCredits !== null) {
+      setGradRequiredCredits(personalSnapshot.profile.graduationTargetCredits);
+    }
+    if (personalSnapshot.profile.targetGpa !== null) {
+      setTargetGpa(personalSnapshot.profile.targetGpa);
+    }
+  };
+
+  const resetToSample = () => {
+    setCourses(INITIAL_COURSES);
+    setDataSource('sample');
+    setRetakeSelections({ c3: 'A', c4: 'A' });
+    setWaiveIds(['c4']);
+  };
+
   const nextProj = useMemo(
     () =>
       calculateNextSemesterGpa(summary.gpa, summary.gpaCredits, [
@@ -65,13 +120,13 @@ export function GpaSimulatorPage({ articleMap, onOpenArticle }: GpaSimulatorPage
 
   const targetRes = useMemo(
     () =>
-      calculateRequiredGradeForTarget(
-        summary.gpa,
+      calculateRequiredGradeFromRawQP(
+        rawQualityPoints,
         summary.gpaCredits,
         targetGpa,
         remainingGpaCredits
       ),
-    [summary, targetGpa, remainingGpaCredits]
+    [rawQualityPoints, summary.gpaCredits, targetGpa, remainingGpaCredits]
   );
 
   const retakeRes = useMemo(() => {
@@ -114,7 +169,11 @@ export function GpaSimulatorPage({ articleMap, onOpenArticle }: GpaSimulatorPage
     });
   };
 
-  const remainingGrad = Math.max(0, gradRequiredCredits - summary.earnedCredits);
+  const remainingGrad =
+    gradRequiredCredits !== null ? Math.max(0, gradRequiredCredits - summary.earnedCredits) : null;
+  const confirmedPersonalCount = personalSnapshot
+    ? personalSnapshot.courses.filter((c) => c.gradeStatus === 'confirmed').length
+    : 0;
   const art7 = articleMap.get('DKU-2-1-2-ARTICLE-7');
   const art7_3 = articleMap.get('DKU-2-1-2-ARTICLE-7-3');
   const art12 = articleMap.get('DKU-2-1-2-ARTICLE-12');
@@ -164,6 +223,41 @@ export function GpaSimulatorPage({ articleMap, onOpenArticle }: GpaSimulatorPage
         </div>
       </div>
 
+      {/* Data Source Isolation Banner (Sample vs MY DAN:IT Read-Only Copy) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#dbeafe] bg-[#eef4ff]/70 px-4 py-3 text-xs">
+        <div className="space-y-0.5">
+          <span className="inline-flex items-center gap-1.5 font-bold text-[#0a2a5e]">
+            현재 시뮬레이션 기준:{' '}
+            {dataSource === 'personal'
+              ? 'MY 단잇 내 확정 성적 복사본 (원본 DB 미변경)'
+              : '예시 데이터 (실제 개인 성적 아님)'}
+          </span>
+          <p className="text-[11px] text-slate-600">
+            이 화면에서 과목을 수정하거나 재수강·학점포기를 시험해도 MY 단잇에 저장된 실제 성적은 변경되지 않습니다.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {confirmedPersonalCount > 0 && (
+            <button
+              type="button"
+              onClick={loadFromMyDanit}
+              className="rounded-xl bg-[#0a2a5e] px-3 py-1.5 font-semibold text-white hover:bg-[#14499b]"
+            >
+              MY 단잇 성적 불러오기 ({confirmedPersonalCount}과목)
+            </button>
+          )}
+          {dataSource === 'personal' && (
+            <button
+              type="button"
+              onClick={resetToSample}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              예시 데이터로 전환
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Top KPI Cards */}
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border border-blue-100 bg-[#0a2a5e] p-4 text-white">
@@ -177,30 +271,41 @@ export function GpaSimulatorPage({ articleMap, onOpenArticle }: GpaSimulatorPage
           <p className="mt-0.5 text-[11px] text-slate-500">P 과목 {summary.passCredits}학점 포함</p>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
-          <p className="text-xs text-slate-500">남은 졸업학점 (기준 {gradRequiredCredits})</p>
-          <p className="mt-1 text-2xl font-extrabold text-[#14499b]">{remainingGrad}학점</p>
-          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full bg-[#14499b]"
-              style={{
-                width: `${Math.min(100, Math.round((summary.earnedCredits / Math.max(1, gradRequiredCredits)) * 100))}%`,
-              }}
-            />
-          </div>
+          <p className="text-xs text-slate-500">
+            남은 졸업학점 ({gradRequiredCredits !== null ? `기준 ${gradRequiredCredits}` : '목표 미설정'})
+          </p>
+          <p className="mt-1 text-2xl font-extrabold text-[#14499b]">
+            {remainingGrad !== null ? `${remainingGrad}학점` : '미설정'}
+          </p>
+          {gradRequiredCredits !== null && (
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full bg-[#14499b]"
+                style={{
+                  width: `${Math.min(100, Math.round((summary.earnedCredits / Math.max(1, gradRequiredCredits)) * 100))}%`,
+                }}
+              />
+            </div>
+          )}
         </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4">
           <label className="text-xs font-medium text-slate-500">
-            졸업 요구학점 설정
+            졸업 요구학점 (시뮬레이션용)
             <input
               type="number"
               min={60}
               max={200}
-              value={gradRequiredCredits}
-              onChange={(e) => setGradRequiredCredits(Number(e.target.value) || 130)}
+              placeholder="예: 130 (학과별 상이)"
+              value={gradRequiredCredits ?? ''}
+              onChange={(e) =>
+                setGradRequiredCredits(e.target.value ? Number(e.target.value) : null)
+              }
               className="mt-1.5 w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm font-bold text-slate-900"
             />
           </label>
-          <p className="mt-1 text-[10px] text-slate-400">학칙 제47조 기본 130학점 (학과별 상이)</p>
+          <p className="mt-1 text-[10px] text-slate-400">
+            학과·입학연도별 상이 (기본 130학점을 자동 확정하지 않음)
+          </p>
         </div>
       </div>
 

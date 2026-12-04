@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computePersonalAcademicSummary } from '../services/personal/academicMetrics';
-import { PersonalAgentController } from '../services/personal/personalAgent';
+import type { PersonalAgentController } from '../services/personal/personalAgent';
 import {
   createEmptySnapshot,
   defaultPersonalRepo,
@@ -20,9 +20,13 @@ export function usePersonalAcademic() {
   const [storageError, setStorageError] = useState<string | null>(null);
   const agentRef = useRef<PersonalAgentController | null>(null);
 
-  if (!agentRef.current) {
-    agentRef.current = new PersonalAgentController(defaultPersonalRepo);
-  }
+  const getAgent = useCallback(async (): Promise<PersonalAgentController> => {
+    if (!agentRef.current) {
+      const mod = await import('../services/personal/personalAgent');
+      agentRef.current = new mod.PersonalAgentController(defaultPersonalRepo);
+    }
+    return agentRef.current;
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -136,29 +140,49 @@ export function usePersonalAcademic() {
       query: string,
       scope: AudienceScope
     ): Promise<StructuredAnswer | null> => {
-      const ans = await agentRef.current!.tryHandlePersonalTurn({ conversationId, query, scope });
+      const agent = await getAgent();
+      const ans = await agent.tryHandlePersonalTurn({ conversationId, query, scope });
       if (ans) {
         await refresh();
       }
       return ans;
     },
-    [refresh]
+    [getAgent, refresh]
   );
 
   const confirmChatMutation = useCallback(
-    async (conversationId: string, scope: AudienceScope): Promise<StructuredAnswer | null> => {
-      const ans = await agentRef.current!.confirmPendingMutation(conversationId, scope);
-      if (ans) {
-        await refresh();
+    async (
+      conversationId: string,
+      scope: AudienceScope,
+      mutationId?: string
+    ): Promise<StructuredAnswer | null> => {
+      try {
+        const agent = await getAgent();
+        const ans = await agent.confirmPendingMutation(
+          conversationId,
+          scope,
+          mutationId
+        );
+        if (ans) {
+          await refresh();
+        }
+        return ans;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '로컬 저장소 쓰기에 실패했습니다.';
+        setStorageError(msg);
+        throw err;
       }
-      return ans;
     },
-    [refresh]
+    [getAgent, refresh]
   );
 
   const cancelChatMutation = useCallback(
-    (conversationId: string, scope: AudienceScope): StructuredAnswer | null => {
-      return agentRef.current!.cancelPendingMutation(conversationId, scope);
+    (
+      conversationId: string,
+      scope: AudienceScope,
+      mutationId?: string
+    ): StructuredAnswer | null => {
+      return agentRef.current?.cancelPendingMutation(conversationId, scope, mutationId) ?? null;
     },
     []
   );

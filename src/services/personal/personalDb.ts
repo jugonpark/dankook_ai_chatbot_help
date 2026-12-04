@@ -21,6 +21,8 @@ export function createEmptySnapshot(): PersonalAcademicSnapshot {
       graduationTargetCredits: null,
       majorTargetCredits: null,
       geTargetCredits: null,
+      activeAcademicYear: null,
+      activeSemester: null,
       updatedAt: Date.now(),
     },
     courses: [],
@@ -28,6 +30,28 @@ export function createEmptySnapshot(): PersonalAcademicSnapshot {
     tasks: [],
     auditLog: [],
   };
+}
+
+/**
+ * Ensures retakeOf referential integrity: removes self-references or dangling IDs
+ * that do not exist in the course list.
+ */
+export function sanitizeRetakeReferences(courses: PersonalCourseRecord[]): {
+  courses: PersonalCourseRecord[];
+  strippedCount: number;
+} {
+  const validIds = new Set(courses.map((c) => c.id));
+  let strippedCount = 0;
+  const sanitized = courses.map((c) => {
+    if (c.retakeOf && (c.retakeOf === c.id || !validIds.has(c.retakeOf))) {
+      strippedCount += 1;
+      const copy = { ...c };
+      delete copy.retakeOf;
+      return copy;
+    }
+    return c;
+  });
+  return { courses: sanitized, strippedCount };
 }
 
 export interface PersonalStorageBackend {
@@ -120,6 +144,7 @@ export function normalizeCourseKey(
 
 export class PersonalAcademicRepository {
   private backend: PersonalStorageBackend;
+  private writeQueue: Promise<unknown> = Promise.resolve();
 
   constructor(backend?: PersonalStorageBackend) {
     this.backend =
@@ -127,6 +152,19 @@ export class PersonalAcademicRepository {
       (typeof indexedDB !== 'undefined'
         ? new IndexedDbStorageBackend()
         : new MemoryStorageBackend());
+  }
+
+  /**
+   * Serializes read-modify-write mutations so concurrent IndexedDB operations
+   * never overwrite each other and lose data.
+   */
+  private enqueueWrite<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.writeQueue.then(task, task);
+    this.writeQueue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
   }
 
   public async loadSnapshot(): Promise<PersonalAcademicSnapshot> {
@@ -165,57 +203,60 @@ export class PersonalAcademicRepository {
     skippedDuplicates: Array<{ courseName: string; academicYear: number; semester: SemesterTerm }>;
     snapshot: PersonalAcademicSnapshot;
   }> {
-    const snap = await this.loadSnapshot();
-    const existingKeys = new Set(
-      snap.courses.map((c) => normalizeCourseKey(c.academicYear, c.semester, c.courseName))
-    );
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const existingKeys = new Set(
+        snap.courses.map((c) => normalizeCourseKey(c.academicYear, c.semester, c.courseName))
+      );
 
-    const now = Date.now();
-    const added: PersonalCourseRecord[] = [];
-    const skippedDuplicates: Array<{
-      courseName: string;
-      academicYear: number;
-      semester: SemesterTerm;
-    }> = [];
+      const now = Date.now();
+      const added: PersonalCourseRecord[] = [];
+      const skippedDuplicates: Array<{
+        courseName: string;
+        academicYear: number;
+        semester: SemesterTerm;
+      }> = [];
 
-    for (let i = 0; i < inputs.length; i++) {
-      const item = inputs[i];
-      const key = normalizeCourseKey(item.academicYear, item.semester, item.courseName);
-      if (options.skipDuplicates !== false && existingKeys.has(key)) {
-        skippedDuplicates.push({
-          courseName: item.courseName,
-          academicYear: item.academicYear,
-          semester: item.semester,
-        });
-        continue;
+      for (let i = 0; i < inputs.length; i++) {
+        const item = inputs[i];
+        const key = normalizeCourseKey(item.academicYear, item.semester, item.courseName);
+        if (options.skipDuplicates !== false && existingKeys.has(key)) {
+          skippedDuplicates.push({
+            courseName: item.courseName,
+            academicYear: item.academicYear,
+            semester: item.semester,
+          });
+          continue;
+        }
+
+        // AUDIT FIX: Never auto-assign retakeOf solely from matching courseName!
+        // Retake linkage is only applied when explicitly confirmed by the user (`item.retakeOf`).
+        const rec: PersonalCourseRecord = {
+          ...item,
+          id: `course-${now}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          retakeOf: item.retakeOf,
+          createdAt: now,
+          updatedAt: now,
+        };
+        added.push(rec);
+        existingKeys.add(key);
       }
 
-      // AUDIT FIX: Never auto-assign retakeOf solely from matching courseName!
-      // Retake linkage is only applied when explicitly confirmed by the user (`item.retakeOf`).
-      const rec: PersonalCourseRecord = {
-        ...item,
-        id: `course-${now}-${i}-${Math.random().toString(36).slice(2, 6)}`,
-        retakeOf: item.retakeOf,
-        createdAt: now,
-        updatedAt: now,
+      const { courses: sanitizedCourses } = sanitizeRetakeReferences([...snap.courses, ...added]);
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        courses: sanitizedCourses,
+        auditLog:
+          added.length > 0
+            ? this.appendLog(snap, 'add', 'course', `과목 ${added.length}건 등록`)
+            : snap.auditLog,
       };
-      added.push(rec);
-      existingKeys.add(key);
-    }
 
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      courses: [...snap.courses, ...added],
-      auditLog:
-        added.length > 0
-          ? this.appendLog(snap, 'add', 'course', `과목 ${added.length}건 등록`)
-          : snap.auditLog,
-    };
-
-    if (added.length > 0) {
-      await this.backend.write(next);
-    }
-    return { added, skippedDuplicates, snapshot: next };
+      if (added.length > 0) {
+        await this.backend.write(next);
+      }
+      return { added, skippedDuplicates, snapshot: next };
+    });
   }
 
   public async updateCourse(
@@ -235,190 +276,288 @@ export class PersonalAcademicRepository {
       >
     >
   ): Promise<{ updated: PersonalCourseRecord | null; snapshot: PersonalAcademicSnapshot }> {
-    const snap = await this.loadSnapshot();
-    let updated: PersonalCourseRecord | null = null;
-    const courses = snap.courses.map((c) => {
-      if (c.id !== id) return c;
-      updated = { ...c, ...patch, updatedAt: Date.now() };
-      return updated;
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      let updated: PersonalCourseRecord | null = null;
+      const courses = snap.courses.map((c) => {
+        if (c.id !== id) return c;
+        updated = { ...c, ...patch, updatedAt: Date.now() };
+        return updated;
+      });
+
+      if (!updated) return { updated: null, snapshot: snap };
+
+      const { courses: sanitizedCourses } = sanitizeRetakeReferences(courses);
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        courses: sanitizedCourses,
+        auditLog: this.appendLog(
+          snap,
+          'update',
+          'course',
+          `'${(updated as PersonalCourseRecord).courseName}' 수정`
+        ),
+      };
+      await this.backend.write(next);
+      return { updated, snapshot: next };
     });
-
-    if (!updated) return { updated: null, snapshot: snap };
-
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      courses,
-      auditLog: this.appendLog(
-        snap,
-        'update',
-        'course',
-        `'${(updated as PersonalCourseRecord).courseName}' 수정`
-      ),
-    };
-    await this.backend.write(next);
-    return { updated, snapshot: next };
   }
 
   public async deleteCourse(
     id: string
   ): Promise<{ deleted: boolean; snapshot: PersonalAcademicSnapshot }> {
-    const snap = await this.loadSnapshot();
-    const target = snap.courses.find((c) => c.id === id);
-    if (!target) return { deleted: false, snapshot: snap };
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const target = snap.courses.find((c) => c.id === id);
+      if (!target) return { deleted: false, snapshot: snap };
 
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      courses: snap.courses.filter((c) => c.id !== id),
-      auditLog: this.appendLog(snap, 'delete', 'course', `'${target.courseName}' 삭제`),
-    };
-    await this.backend.write(next);
-    return { deleted: true, snapshot: next };
+      const { courses: sanitizedCourses } = sanitizeRetakeReferences(
+        snap.courses.filter((c) => c.id !== id)
+      );
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        courses: sanitizedCourses,
+        auditLog: this.appendLog(snap, 'delete', 'course', `'${target.courseName}' 삭제`),
+      };
+      await this.backend.write(next);
+      return { deleted: true, snapshot: next };
+    });
   }
 
   public async updateProfile(
     patch: Partial<Omit<PersonalAcademicProfile, 'updatedAt'>>
   ): Promise<PersonalAcademicSnapshot> {
-    const snap = await this.loadSnapshot();
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      profile: { ...snap.profile, ...patch, updatedAt: Date.now() },
-      auditLog: this.appendLog(snap, 'update', 'profile', '학사 목표 프로필 업데이트'),
-    };
-    await this.backend.write(next);
-    return next;
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        profile: { ...snap.profile, ...patch, updatedAt: Date.now() },
+        auditLog: this.appendLog(snap, 'update', 'profile', '학사 목표 프로필 업데이트'),
+      };
+      await this.backend.write(next);
+      return next;
+    });
   }
 
   public async addTimetableEntry(
     entry: Omit<TimetableEntry, 'id'>
   ): Promise<{ added: TimetableEntry; snapshot: PersonalAcademicSnapshot }> {
-    const snap = await this.loadSnapshot();
-    const added: TimetableEntry = {
-      ...entry,
-      id: `tt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    };
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      timetable: [...snap.timetable, added],
-      auditLog: this.appendLog(snap, 'add', 'timetable', `시간표 '${added.courseName}' 추가`),
-    };
-    await this.backend.write(next);
-    return { added, snapshot: next };
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const added: TimetableEntry = {
+        ...entry,
+        id: `tt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      };
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        timetable: [...snap.timetable, added],
+        auditLog: this.appendLog(snap, 'add', 'timetable', `시간표 '${added.courseName}' 추가`),
+      };
+      await this.backend.write(next);
+      return { added, snapshot: next };
+    });
+  }
+
+  public async updateTimetableEntry(
+    id: string,
+    patch: Partial<Pick<TimetableEntry, 'dayOfWeek' | 'startTime' | 'endTime' | 'room' | 'academicYear' | 'semester'>>
+  ): Promise<{ updated: TimetableEntry | null; snapshot: PersonalAcademicSnapshot }> {
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      let updated: TimetableEntry | null = null;
+      const timetable = snap.timetable.map((t) => {
+        if (t.id !== id) return t;
+        updated = { ...t, ...patch };
+        return updated;
+      });
+      if (!updated) return { updated: null, snapshot: snap };
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        timetable,
+        auditLog: this.appendLog(
+          snap,
+          'update',
+          'timetable',
+          `시간표 '${(updated as TimetableEntry).courseName}' 수정`
+        ),
+      };
+      await this.backend.write(next);
+      return { updated, snapshot: next };
+    });
   }
 
   public async deleteTimetableEntry(id: string): Promise<PersonalAcademicSnapshot> {
-    const snap = await this.loadSnapshot();
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      timetable: snap.timetable.filter((t) => t.id !== id),
-      auditLog: this.appendLog(snap, 'delete', 'timetable', '시간표 항목 삭제'),
-    };
-    await this.backend.write(next);
-    return next;
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        timetable: snap.timetable.filter((t) => t.id !== id),
+        auditLog: this.appendLog(snap, 'delete', 'timetable', '시간표 항목 삭제'),
+      };
+      await this.backend.write(next);
+      return next;
+    });
   }
 
   public async addTask(
     task: Omit<PersonalTaskItem, 'id' | 'createdAt'>
   ): Promise<{ added: PersonalTaskItem; snapshot: PersonalAcademicSnapshot }> {
-    const snap = await this.loadSnapshot();
-    const added: PersonalTaskItem = {
-      ...task,
-      id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      createdAt: Date.now(),
-    };
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      tasks: [added, ...snap.tasks],
-      auditLog: this.appendLog(snap, 'add', 'task', `일정 '${added.title}' 등록`),
-    };
-    await this.backend.write(next);
-    return { added, snapshot: next };
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const added: PersonalTaskItem = {
+        ...task,
+        id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: Date.now(),
+      };
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        tasks: [added, ...snap.tasks],
+        auditLog: this.appendLog(snap, 'add', 'task', `일정 '${added.title}' 등록`),
+      };
+      await this.backend.write(next);
+      return { added, snapshot: next };
+    });
+  }
+
+  public async updateTask(
+    id: string,
+    patch: Partial<Pick<PersonalTaskItem, 'title' | 'dueDate' | 'dueTime' | 'priority' | 'completed'>>
+  ): Promise<{ updated: PersonalTaskItem | null; snapshot: PersonalAcademicSnapshot }> {
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      let updated: PersonalTaskItem | null = null;
+      const tasks = snap.tasks.map((t) => {
+        if (t.id !== id) return t;
+        updated = { ...t, ...patch };
+        return updated;
+      });
+      if (!updated) return { updated: null, snapshot: snap };
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        tasks,
+        auditLog: this.appendLog(
+          snap,
+          'update',
+          'task',
+          `일정 '${(updated as PersonalTaskItem).title}' 수정`
+        ),
+      };
+      await this.backend.write(next);
+      return { updated, snapshot: next };
+    });
   }
 
   public async toggleTask(id: string): Promise<PersonalAcademicSnapshot> {
-    const snap = await this.loadSnapshot();
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      tasks: snap.tasks.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)),
-    };
-    await this.backend.write(next);
-    return next;
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        tasks: snap.tasks.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)),
+      };
+      await this.backend.write(next);
+      return next;
+    });
   }
 
   public async deleteTask(id: string): Promise<PersonalAcademicSnapshot> {
-    const snap = await this.loadSnapshot();
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      tasks: snap.tasks.filter((t) => t.id !== id),
-      auditLog: this.appendLog(snap, 'delete', 'task', '일정 삭제'),
-    };
-    await this.backend.write(next);
-    return next;
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        tasks: snap.tasks.filter((t) => t.id !== id),
+        auditLog: this.appendLog(snap, 'delete', 'task', '일정 삭제'),
+      };
+      await this.backend.write(next);
+      return next;
+    });
   }
 
   public async clearGradesOnly(): Promise<PersonalAcademicSnapshot> {
-    const snap = await this.loadSnapshot();
-    const next: PersonalAcademicSnapshot = {
-      ...snap,
-      courses: [],
-      auditLog: this.appendLog(snap, 'clear', 'course', '성적 데이터 전체 삭제'),
-    };
-    await this.backend.write(next);
-    return next;
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        courses: [],
+        auditLog: this.appendLog(snap, 'clear', 'course', '성적 데이터 전체 삭제'),
+      };
+      await this.backend.write(next);
+      return next;
+    });
   }
 
   public async clearAllPersonalData(): Promise<PersonalAcademicSnapshot> {
-    await this.backend.clear();
-    return createEmptySnapshot();
+    return this.enqueueWrite(async () => {
+      await this.backend.clear();
+      return createEmptySnapshot();
+    });
   }
 
   public async restoreSnapshot(
     incoming: PersonalAcademicSnapshot,
     mode: 'merge' | 'replace' = 'merge'
   ): Promise<PersonalAcademicSnapshot> {
-    if (mode === 'replace') {
-      const next: PersonalAcademicSnapshot = {
-        ...incoming,
-        auditLog: this.appendLog(incoming, 'restore', 'all', '백업 파일로 전체 복원(덮어쓰기)'),
+    return this.enqueueWrite(async () => {
+      if (mode === 'replace') {
+        const { courses: sanitizedCourses, strippedCount } = sanitizeRetakeReferences(incoming.courses);
+        const next: PersonalAcademicSnapshot = {
+          ...incoming,
+          courses: sanitizedCourses,
+          auditLog: this.appendLog(
+            incoming,
+            'restore',
+            'all',
+            `백업 파일로 전체 복원(덮어쓰기)${strippedCount > 0 ? ` · 유효하지 않은 재수강 참조 ${strippedCount}건 정리` : ''}`
+          ),
+        };
+        await this.backend.write(next);
+        return next;
+      }
+
+      const current = await this.loadSnapshot();
+      const existingKeys = new Set(
+        current.courses.map((c) => normalizeCourseKey(c.academicYear, c.semester, c.courseName))
+      );
+      const newCourses = incoming.courses.filter(
+        (c) => !existingKeys.has(normalizeCourseKey(c.academicYear, c.semester, c.courseName))
+      );
+      const existingTaskIds = new Set(current.tasks.map((t) => t.id));
+      const newTasks = incoming.tasks.filter((t) => !existingTaskIds.has(t.id));
+      const existingTtIds = new Set(current.timetable.map((t) => t.id));
+      const newTt = incoming.timetable.filter((t) => !existingTtIds.has(t.id));
+
+      const { courses: sanitizedCourses, strippedCount } = sanitizeRetakeReferences([
+        ...current.courses,
+        ...newCourses,
+      ]);
+
+      const merged: PersonalAcademicSnapshot = {
+        schemaVersion: '1.0.0',
+        profile: {
+          targetGpa: incoming.profile.targetGpa ?? current.profile.targetGpa,
+          graduationTargetCredits:
+            incoming.profile.graduationTargetCredits ?? current.profile.graduationTargetCredits,
+          majorTargetCredits:
+            incoming.profile.majorTargetCredits ?? current.profile.majorTargetCredits,
+          geTargetCredits: incoming.profile.geTargetCredits ?? current.profile.geTargetCredits,
+          activeAcademicYear:
+            incoming.profile.activeAcademicYear ?? current.profile.activeAcademicYear ?? null,
+          activeSemester:
+            incoming.profile.activeSemester ?? current.profile.activeSemester ?? null,
+          updatedAt: Date.now(),
+        },
+        courses: sanitizedCourses,
+        timetable: [...current.timetable, ...newTt],
+        tasks: [...current.tasks, ...newTasks],
+        auditLog: this.appendLog(
+          current,
+          'restore',
+          'all',
+          `백업 병합 복원 (과목 +${newCourses.length}건${strippedCount > 0 ? `, 무효 재수강 참조 ${strippedCount}건 정리` : ''})`
+        ),
       };
-      await this.backend.write(next);
-      return next;
-    }
-
-    const current = await this.loadSnapshot();
-    const existingKeys = new Set(
-      current.courses.map((c) => normalizeCourseKey(c.academicYear, c.semester, c.courseName))
-    );
-    const newCourses = incoming.courses.filter(
-      (c) => !existingKeys.has(normalizeCourseKey(c.academicYear, c.semester, c.courseName))
-    );
-    const existingTaskIds = new Set(current.tasks.map((t) => t.id));
-    const newTasks = incoming.tasks.filter((t) => !existingTaskIds.has(t.id));
-    const existingTtIds = new Set(current.timetable.map((t) => t.id));
-    const newTt = incoming.timetable.filter((t) => !existingTtIds.has(t.id));
-
-    const merged: PersonalAcademicSnapshot = {
-      schemaVersion: '1.0.0',
-      profile: {
-        targetGpa: incoming.profile.targetGpa ?? current.profile.targetGpa,
-        graduationTargetCredits:
-          incoming.profile.graduationTargetCredits ?? current.profile.graduationTargetCredits,
-        majorTargetCredits:
-          incoming.profile.majorTargetCredits ?? current.profile.majorTargetCredits,
-        geTargetCredits: incoming.profile.geTargetCredits ?? current.profile.geTargetCredits,
-        updatedAt: Date.now(),
-      },
-      courses: [...current.courses, ...newCourses],
-      timetable: [...current.timetable, ...newTt],
-      tasks: [...current.tasks, ...newTasks],
-      auditLog: this.appendLog(
-        current,
-        'restore',
-        'all',
-        `백업 병합 복원 (과목 +${newCourses.length}건)`
-      ),
-    };
-    await this.backend.write(merged);
-    return merged;
+      await this.backend.write(merged);
+      return merged;
+    });
   }
 }
 

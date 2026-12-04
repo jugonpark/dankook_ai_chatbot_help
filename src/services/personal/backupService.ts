@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { PersonalAcademicSnapshot, PersonalCourseRecord } from '../../types/personal';
-import { normalizeCourseKey } from './personalDb';
+import { normalizeCourseKey, sanitizeRetakeReferences } from './personalDb';
 
 const LetterGradeSchema = z.enum(['A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F', 'P', 'NP']);
 const SemesterTermSchema = z.enum(['1학기', '2학기', '여름계절학기', '겨울계절학기']);
@@ -34,6 +34,8 @@ const ProfileSchema = z.object({
   graduationTargetCredits: z.number().min(24).max(240).nullable(),
   majorTargetCredits: z.number().min(0).max(160).nullable(),
   geTargetCredits: z.number().min(0).max(100).nullable(),
+  activeAcademicYear: z.number().int().min(2000).max(2040).nullable().optional(),
+  activeSemester: SemesterTermSchema.nullable().optional(),
   updatedAt: z.number(),
 });
 
@@ -80,6 +82,7 @@ export interface BackupRestorePreview {
   duplicateCoursesCount: number;
   timetableCount: number;
   tasksCount: number;
+  danglingRetakeLinksCount?: number;
 }
 
 export function serializePersonalBackup(snapshot: PersonalAcademicSnapshot): string {
@@ -142,21 +145,28 @@ export function previewPersonalBackupRestore(
     }
   }
 
+  const { courses: sanitizedCourses, strippedCount } = sanitizeRetakeReferences(parsed.data.courses);
+
   return {
     valid: true,
     snapshot: {
       schemaVersion: '1.0.0',
-      profile: parsed.data.profile,
-      courses: parsed.data.courses,
+      profile: {
+        ...parsed.data.profile,
+        activeAcademicYear: parsed.data.profile.activeAcademicYear ?? null,
+        activeSemester: parsed.data.profile.activeSemester ?? null,
+      },
+      courses: sanitizedCourses,
       timetable: parsed.data.timetable,
       tasks: parsed.data.tasks,
       auditLog: [],
     },
-    totalCoursesInBackup: parsed.data.courses.length,
-    newCoursesCount: parsed.data.courses.length - dupCount,
+    totalCoursesInBackup: sanitizedCourses.length,
+    newCoursesCount: sanitizedCourses.length - dupCount,
     duplicateCoursesCount: dupCount,
     timetableCount: parsed.data.timetable.length,
     tasksCount: parsed.data.tasks.length,
+    danglingRetakeLinksCount: strippedCount,
   };
 }
 

@@ -226,3 +226,17 @@
   - `nlScheduleParser.ts` + `personalAgent.ts`: 대화형 시간표·과제/시험 조회 및 미리보기 확인 후 저장(`1교시` 임의 시각 추정 금지, `오늘`/`내일`/`모레` 로컬 날짜 계산 및 확인 경고).
   - `retakeStrategy.ts`: 학칙 시행세칙 제7조(`<= 6학점`, `A=4.0`) 기반 결정론적 재수강 최적 조합 + 제7조의3 학점포기 비교, 미입력 시험 범위 임의 생성 없는 근거 기반 시험 공부 계획.
 - **검증 결과**: `tests/personalIntelligence.test.ts` (6개 테스트) 추가 → Pytest **3/3 PASSED**, Vitest **11개 파일 / 41/41 PASSED**, `tsc -b && vite build` **PASS**. 상세 내용은 `docs/PERSONAL_INTELLIGENCE_REPORT.md` 기록 (실브라우저 IndexedDB·실기기 모바일 UI는 수동 확인 필요 항목으로 명시).
+
+---
+
+### DAN:IT Final Repository Audit & Release Fix (P0 + P1 완료)
+- **기준 커밋**: `638b827`. 기존 검색 알고리즘·평가 기준·WebGPU/Local LLM·단잇 브랜드 무변경 유지.
+- **P0 배포·일관성·안전성·시간표 수정**:
+  - `.github/workflows/deploy-pages.yml`: `npm ci --onnxruntime-node-install-cuda=skip` 적용(Linux CUDA 404 해소).
+  - `GpaSimulatorPage.tsx` + `academicMetrics.ts`: MY 단잇 읽기 전용 복사본 연동, 예시 vs 실제 분리, 130학점 자동 적용 금지, `rawTotalQualityPoints` 기반 목표 평점 계산.
+  - `personalDb.ts` + `backupService.ts` + `personalAgent.ts` + `AnswerCard.tsx` + `App.tsx`: `enqueueWrite` 동시 쓰기 직렬화, `sanitizeRetakeReferences` 참조 무결성, `(conversationId, mutationId)` 검증, DB 실패 시 성공 메시지 차단·롤백, 대화 삭제/취소/새 대화 시 대기 요청 정리.
+  - `nlScheduleParser.ts` + `nlCourseParser.ts` + `MyDanitPage.tsx` + `ChatPage.tsx`: 활성 학기(`activeAcademicYear`/`activeSemester`) 필터, 누락 요일 월요일 자동 지정 금지, 잘못된 날짜/시각 거절, 다중 과목 삭제/수정 대상 선택 요청, 대화형 시간표·일정 수정 지원.
+- **P1 재수강 DP & 지연 로딩**:
+  - `retakeStrategy.ts`: 12개 제한 제거 → 전체 후보 0/1 Knapsack DP + 원시 평점합계 + F/0학점/15+ 후보 경계조건 처리.
+  - `usePersonalAcademic.ts`: `PersonalAgentController` 동적 `import()` 지연 로딩.
+- **검증 결과**: `tests/releaseAuditFix.test.ts` (6개 감사 회귀 테스트) 추가 → Pytest **3/3 PASSED**, Vitest **12개 파일 / 47/47 PASSED**, `tsc -b && vite build` **PASS**. 상세 내용은 `docs/RELEASE_AUDIT_FIX_REPORT.md` 기록.

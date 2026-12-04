@@ -133,6 +133,12 @@ export function MyDanitPage({
   const [ttStart, setTtStart] = useState('09:00');
   const [ttEnd, setTtEnd] = useState('10:30');
   const [ttRoom, setTtRoom] = useState('');
+  const [activeYearInput, setActiveYearInput] = useState(
+    snapshot.profile.activeAcademicYear ? String(snapshot.profile.activeAcademicYear) : ''
+  );
+  const [activeSemesterInput, setActiveSemesterInput] = useState<SemesterTerm | ''>(
+    snapshot.profile.activeSemester ?? ''
+  );
 
   // Task form state
   const [taskTitle, setTaskTitle] = useState('');
@@ -154,7 +160,7 @@ export function MyDanitPage({
   const [isBulkSaving, setIsBulkSaving] = useState(false);
 
   const conflicts = detectTimetableConflicts(snapshot.timetable);
-  const nextClass = getNextClassToday(snapshot.timetable);
+  const nextClass = getNextClassToday(snapshot.timetable, new Date(), snapshot.profile);
 
   const showToast = (msg: string) => {
     setStatusToast(msg);
@@ -946,6 +952,57 @@ export function MyDanitPage({
       {/* ==================== TAB 2: PERSONAL TIMETABLE (P1) ==================== */}
       {tab === 'timetable' && (
         <div className="space-y-4">
+          {/* Active Term Filter Setting */}
+          <div className="flex flex-wrap items-end gap-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div>
+              <label className="block text-[12px] font-semibold text-[var(--text-secondary)]">
+                현재 활성 학기 (오늘의 단잇·다음 수업 기준)
+              </label>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  min={2020}
+                  max={2035}
+                  placeholder="전체 연도"
+                  value={activeYearInput}
+                  onChange={(e) => setActiveYearInput(e.target.value)}
+                  className="w-28 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-[13px]"
+                />
+                <select
+                  value={activeSemesterInput}
+                  onChange={(e) => setActiveSemesterInput(e.target.value as SemesterTerm | '')}
+                  className="rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-[13px]"
+                >
+                  <option value="">전체 학기</option>
+                  {SEMESTER_TERMS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const y = activeYearInput.trim() ? Number(activeYearInput) : null;
+                    const s = activeSemesterInput || null;
+                    await onUpdateProfile({
+                      activeAcademicYear: y,
+                      activeSemester: s,
+                    });
+                    showToast(
+                      y && s
+                        ? `현재 활성 학기를 ${y}년 ${s}로 설정했어요.`
+                        : '활성 학기 필터를 해제(전체 학기 표시)했어요.'
+                    );
+                  }}
+                  className="min-h-[34px] rounded-xl bg-[var(--primary)] px-3.5 py-1 text-[12.5px] font-semibold text-white hover:bg-[var(--primary-hover)]"
+                >
+                  활성 학기 저장
+                </button>
+              </div>
+            </div>
+          </div>
+
           {nextClass && (
             <div className="flex items-center gap-2 rounded-xl border border-[#dbeafe] bg-[var(--accent-tint)] px-4 py-3 text-[13.5px] font-semibold text-[var(--primary)]">
               <Clock className="h-4 w-4 text-[var(--accent)]" />

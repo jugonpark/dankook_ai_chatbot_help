@@ -50,6 +50,8 @@ export interface PersonalAcademicProfile {
   graduationTargetCredits: number | null; // Null until user explicitly sets it (never auto-saves fake 130)
   majorTargetCredits: number | null;
   geTargetCredits: number | null;
+  activeAcademicYear?: number | null; // Explicit active term for timetable filtering
+  activeSemester?: SemesterTerm | null;
   updatedAt: number;
 }
 
@@ -101,9 +103,11 @@ export interface PersonalAcademicSnapshot {
 
 export interface PendingScheduleMutation {
   domain: 'timetable' | 'task';
-  action: 'add' | 'delete' | 'complete';
+  action: 'add' | 'update' | 'delete' | 'complete';
   timetableEntry?: Omit<TimetableEntry, 'id'>;
+  timetablePatch?: Partial<Pick<TimetableEntry, 'dayOfWeek' | 'startTime' | 'endTime' | 'room'>>;
   taskItem?: Omit<PersonalTaskItem, 'id' | 'createdAt'>;
+  taskPatch?: Partial<Pick<PersonalTaskItem, 'title' | 'dueDate' | 'priority' | 'completed'>>;
   targetId?: string;
   targetLabel?: string;
 }
