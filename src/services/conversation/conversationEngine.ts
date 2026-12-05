@@ -1,18 +1,21 @@
-import type { CampusOption, UserRole } from '../../types/life';
+import type { CampusOption, LifeItem, UserRole } from '../../types/life';
 import type {
   ConversationMeta,
   DialogueState,
 } from '../../types/conversation';
-import type { Article, AudienceScope, StructuredAnswer } from '../../types/regulation';
+import type { Article, AudienceScope, StructuredAnswer, TableRecord } from '../../types/regulation';
 import { selectEvidenceForAnswer } from '../localLLM/evidenceSelector';
 import { AgentOrchestrator } from '../agent/agentOrchestrator';
 import { UNGROUNDED_MESSAGE } from '../responseBuilder';
+import { selectFineGrainedEvidence } from '../retrieval/evidenceUnitSelector';
+import { composeQuestionFocusedAnswer } from './answerComposer';
 import { decideDialoguePolicy } from './dialoguePolicy';
 import { ConversationMemoryStore } from './dialogueState';
 import { extractEntities } from './entityExtractor';
 import { classifyIntent } from './intentClassifier';
 import { decomposeMultiQuestion } from './queryDecomposer';
 import { rewriteContextualQuery } from './queryRewriter';
+import { isReplyToPendingClarification, understandQuery } from './queryUnderstanding';
 import {
   buildClarificationAnswer,
   buildComparisonAnswer,
@@ -46,10 +49,18 @@ export interface TurnInput {
 export class ConversationEngine {
   private memory = new ConversationMemoryStore();
   private articleMap: Map<string, Article>;
+  private tableMap: Map<string, TableRecord>;
+  private allLifeItems: LifeItem[];
   private agentOrchestrator: AgentOrchestrator;
 
-  constructor(articleMap: Map<string, Article>) {
+  constructor(
+    articleMap: Map<string, Article>,
+    tableMap: Map<string, TableRecord> = new Map(),
+    allLifeItems: LifeItem[] = []
+  ) {
     this.articleMap = articleMap;
+    this.tableMap = tableMap;
+    this.allLifeItems = allLifeItems;
     this.agentOrchestrator = new AgentOrchestrator(articleMap);
   }
 
@@ -170,6 +181,87 @@ export class ConversationEngine {
     // If user moved to a brand-new non-agent question while Agent was awaiting input, clear stale Agent plan
     if (topicRes.topicSwitched) {
       this.agentOrchestrator.resetSession(input.conversationId);
+    }
+
+    // Clear stale pendingClarification if the user asked a clearly new question instead of answering it
+    if (
+      state.pendingClarification &&
+      !isReplyToPendingClarification(query, state, topicRes.mentionedTopics, entities)
+    ) {
+      state.pendingClarification = null;
+    }
+
+    // Conversational RAG 2.0: Query Understanding (intent, requestedAnswer, requestedFacts, constraints, contextRelation)
+    const understanding = understandQuery({
+      query,
+      state,
+      intent,
+      activeTopic: topicRes.activeTopic,
+      mentionedTopics: topicRes.mentionedTopics,
+      topicSwitched: topicRes.topicSwitched,
+      entities,
+    });
+
+    // If a standalone query is genuinely underspecified (missing target subject), ask a concise clarification
+    if (understanding.needsClarification && understanding.clarificationQuestion) {
+      const nextTurn = state.turnCount + 1;
+      state.turnCount = nextTurn;
+      state.previousQuery = query;
+      state.lastAnswerSummary = understanding.clarificationQuestion;
+      state.dialogueHistory = [
+        ...state.dialogueHistory.slice(-11),
+        {
+          turn: nextTurn,
+          userQuery: query,
+          rewrittenQuery: query,
+          intent,
+          topic: null,
+          policyAction: 'CLARIFY_SLOT',
+          primaryArticleId: null,
+        },
+      ];
+      this.memory.save(state);
+      return {
+        query,
+        scope: effectiveScope,
+        mode: 'lexical-only',
+        confidence: 'medium',
+        latencyMs: Math.max(1, Math.round(performance.now() - t0)),
+        isGrounded: true,
+        coreAnswer: understanding.clarificationQuestion,
+        audienceLabel: '질문 확인 필요',
+        needsScopeClarification: false,
+        conditions: [],
+        exceptions: [],
+        primaryArticle: null,
+        secondaryArticles: [],
+        relatedArticles: [],
+        tables: [],
+        revisionDate: null,
+        effectiveDate: null,
+        additionalNotes: [],
+        suggestedQuestions: [
+          '몇 번 결석하면 F를 받나요?',
+          '아파서 결석했는데 공결은 어디서 언제까지 신청하나요?',
+          '학교에서 엑셀 무료로 쓸 수 있나요?',
+        ],
+        officialSourceUrl: 'https://rule.dankook.ac.kr/',
+        hits: [],
+        conversationMeta: {
+          conversationId: input.conversationId,
+          turnCount: nextTurn,
+          intent,
+          topic: null,
+          previousTopic: state.previousTopic,
+          topicSwitched: false,
+          originalQuery: query,
+          rewrittenQuery: query,
+          wasRewritten: false,
+          policyAction: 'CLARIFY_SLOT',
+          extractedEntities: entities,
+          understanding,
+        },
+      };
     }
 
     // Rewrite query with contextual memory (or keep original on new topic)
@@ -367,7 +459,11 @@ export class ConversationEngine {
           ].slice(0, 4),
         };
       } else {
-        rawAnswer = await retrieve(rewrite.rewrittenQuery, effectiveScope, {
+        const searchQuery =
+          rewrite.wasRewritten
+            ? rewrite.rewrittenQuery
+            : understanding.normalizedQuery || rewrite.rewrittenQuery;
+        rawAnswer = await retrieve(searchQuery, effectiveScope, {
           role: input.role,
           campus: entities.campus ?? input.campus,
         });
@@ -407,12 +503,86 @@ export class ConversationEngine {
     }
 
     // Apply EvidenceSelector to prune irrelevant secondary articles, unrelated life items, and duplicate follow-ups
+    // Apply Fine-Grained Evidence Selection, Bounded Supplementary Search (max 1), and Question-Focused Answer Composer
+    let selectedEvidenceUnits: ConversationMeta['evidenceUnits'];
+    let evidenceSufficiency: ConversationMeta['evidenceSufficiency'];
+
     if (
       policyAction === 'SEARCH_RETRIEVAL' ||
       policyAction === 'FOLLOW_UP_CONTEXT' ||
       policyAction === 'COMPARE_SYSTEMS'
     ) {
       const recentQueries = state.dialogueHistory.map((h) => h.userQuery);
+
+      if (policyAction !== 'COMPARE_SYSTEMS' && !usedMultiQuestion) {
+        let fineEvidence = selectFineGrainedEvidence({
+          understanding,
+          rawAnswer: answer,
+          articleMap: this.articleMap,
+          tableMap: this.tableMap,
+          allLifeItems: this.allLifeItems,
+        });
+
+        // Bounded supplementary search (max 1) when an explicit requested fact is missing from initial Top-K
+        if (fineEvidence.sufficiency.needsSupplementarySearch && fineEvidence.sufficiency.supplementaryQuery) {
+          const suppAns = await retrieve(fineEvidence.sufficiency.supplementaryQuery, effectiveScope, {
+            role: input.role,
+            campus: entities.campus ?? input.campus,
+          });
+          const mergedAnswer: StructuredAnswer = {
+            ...answer,
+            secondaryArticles: [
+              ...answer.secondaryArticles,
+              ...(suppAns.primaryArticle && suppAns.primaryArticle.id !== answer.primaryArticle?.id
+                ? [suppAns.primaryArticle]
+                : []),
+            ],
+            lifeItems: [
+              ...(answer.lifeItems ?? []),
+              ...(suppAns.lifeItems ?? []).filter(
+                (sl) => !(answer.lifeItems ?? []).some((al) => al.item.id === sl.item.id)
+              ),
+            ],
+          };
+          fineEvidence = selectFineGrainedEvidence({
+            understanding,
+            rawAnswer: mergedAnswer,
+            articleMap: this.articleMap,
+            tableMap: this.tableMap,
+            allLifeItems: this.allLifeItems,
+          });
+        }
+
+        selectedEvidenceUnits = fineEvidence.evidenceUnits;
+        evidenceSufficiency = fineEvidence.sufficiency;
+
+        const composed = composeQuestionFocusedAnswer({
+          understanding,
+          evidence: fineEvidence,
+          baseAnswer: answer,
+        });
+
+        answer = {
+          ...answer,
+          isGrounded: composed.isGrounded,
+          coreAnswer: composed.coreAnswer,
+          conditions: composed.conditions,
+          exceptions: composed.exceptions,
+          additionalNotes: composed.additionalNotes,
+          suggestedQuestions: composed.suggestedQuestions,
+          audienceLabel: composed.audienceLabel ?? answer.audienceLabel,
+          primaryArticle: fineEvidence.selectedPrimaryArticle,
+          secondaryArticles: fineEvidence.selectedSecondaryArticles,
+          lifeItems:
+            fineEvidence.selectedLifeItems.length > 0
+              ? fineEvidence.selectedLifeItems
+              : answer.lifeItems,
+          tables: fineEvidence.selectedPrimaryArticle
+            ? answer.tables
+            : [],
+        };
+      }
+
       const selected = selectEvidenceForAnswer({
         answer,
         activeTopic: topicRes.activeTopic ?? inferTopicFromArticle(answer.primaryArticle),
@@ -421,8 +591,11 @@ export class ConversationEngine {
       });
       answer = {
         ...answer,
-        secondaryArticles: selected.selectedArticles.slice(1),
-        lifeItems: selected.filteredLifeItems,
+        secondaryArticles: answer.primaryArticle ? selected.selectedArticles.slice(1) : [],
+        lifeItems:
+          answer.primaryArticle === null && (answer.lifeItems?.length ?? 0) > 0
+            ? answer.lifeItems
+            : selected.filteredLifeItems,
         suggestedQuestions: selected.filteredFollowUps,
       };
     }
@@ -453,6 +626,9 @@ export class ConversationEngine {
     state.rewrittenQuery = rewrite.rewrittenQuery;
     if (answer.primaryArticle) {
       state.lastRetrievedArticles = [answer.primaryArticle, ...answer.secondaryArticles];
+    }
+    if (answer.lifeItems && answer.lifeItems.length > 0) {
+      state.lastLifeItemIds = answer.lifeItems.map((l) => l.item.id);
     }
     state.lastAnswerSummary = answer.coreAnswer;
     state.pendingClarification = nextPending;
@@ -487,6 +663,9 @@ export class ConversationEngine {
       quickReplies,
       comparisonTable: comparisonSpec?.table,
       calculationResult: calculationResult ?? undefined,
+      understanding,
+      evidenceUnits: selectedEvidenceUnits,
+      evidenceSufficiency,
     };
 
     return {

@@ -62,12 +62,14 @@ export function validateGroundedOutput(params: {
     }
   }
 
-  // 2. Referenced fact IDs check (must only reference provided FACT IDs)
+  // 2. Referenced fact IDs check (MUST only reference actually provided FACT IDs or retrieved article IDs —
+  //    NEVER accept arbitrary IDs merely because they exist somewhere in the entire database!)
+  const retrievedIdSet = new Set(retrievedActive.map((a) => a.id));
   for (const fid of output.referencedFactIds) {
-    if (!allowedFactIds.includes(fid) && !allArticleIds.has(fid)) {
+    if (!allowedFactIds.includes(fid) && !retrievedIdSet.has(fid)) {
       violations.push({
         rule: 'UNRETRIEVED_SOURCE',
-        detail: `제공되지 않은 근거 ID(${fid})를 참조했습니다.`,
+        detail: `실제 제공된 근거 목록에 없는 ID(${fid})를 참조했습니다.`,
       });
     }
   }

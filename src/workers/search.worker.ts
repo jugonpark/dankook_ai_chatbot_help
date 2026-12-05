@@ -143,7 +143,7 @@ async function handleInit(baseUrl: string, autoLoadModel = true) {
     articleMap = new Map(articles.map((a) => [a.id, a]));
     tableMap = new Map(tables.map((t) => [t.id, t]));
     lexicalEngine = new LexicalSearchEngine(articles);
-    conversationEngine = new ConversationEngine(articleMap);
+    conversationEngine = new ConversationEngine(articleMap, tableMap, lifeItems);
 
     // Load precomputed regulation vectors
     let vectorReady = false;

@@ -44,7 +44,11 @@ const TOPIC_PATTERNS: Array<{ topic: ConversationTopic; pattern: RegExp }> = [
   { topic: 'transfer', pattern: /전부\s*\(과\)|전과|학과[을를]?\s*옮|과[을를]?\s*바꾸/ },
   { topic: 'multi_major', pattern: /다전공|복수\s*전공|부전공|복전|부전|연계\s*전공/ },
   { topic: 'scholarship', pattern: /장학금|국가장학|근로장학|성적장학|범정|혜당/ },
-  { topic: 'student_benefit', pattern: /ms\s*365|microsoft\s*365|무료\s*오피스|matlab|매트랩|spss|it4u|무료\s*소프트웨어|학교\s*혜택/i },
+  {
+    topic: 'student_benefit',
+    pattern:
+      /ms\s*365|microsoft\s*365|무료\s*오피스|오피스|office|엑셀|excel|워드|파워포인트|피피티|ppt|matlab|매트랩|spss|it4u|무료\s*소프트웨어|학교\s*혜택|학생\s*혜택|무료로\s*(?:쓸|사용|설치|이용)/i,
+  },
   { topic: 'career', pattern: /취업|대학일자리|진로\s*상담|자소서|추천\s*채용|job\.dankook/i },
   { topic: 'extracurricular', pattern: /영웅스토리|비교과|마일리지/ },
   { topic: 'certificate', pattern: /증명서|증명\s*발급|icert|성적증명서|재학증명서|졸업증명서/i },
@@ -110,13 +114,45 @@ export function resolveTopic(
 ): TopicResolution {
   const mentioned = detectMentionedTopics(query);
 
-  // Special case: "졸업유예 중에도 돼?" while discussing retake or credit_waiver -> keep primary topic!
+  // Special case 1: "졸업유예 중에도 재수강할 수 있어?" (both mentioned, deferral is a condition on retake/waiver)
+  if (
+    mentioned.includes('graduation_deferral') &&
+    (mentioned.includes('retake') || mentioned.includes('credit_waiver')) &&
+    /중에도|자도|인데도|상태에서도|중에/.test(query)
+  ) {
+    const actionTopic: ConversationTopic = mentioned.includes('retake') ? 'retake' : 'credit_waiver';
+    return {
+      activeTopic: actionTopic,
+      previousTopic: state.activeTopic !== actionTopic ? state.activeTopic : state.previousTopic,
+      topicSwitched: state.activeTopic !== null && state.activeTopic !== actionTopic,
+      mentionedTopics: [actionTopic, 'graduation_deferral'],
+    };
+  }
+
+  // Special case 2: "졸업유예 중에도 돼?" while discussing retake or credit_waiver -> keep primary topic!
   if (
     mentioned.length === 1 &&
     mentioned[0] === 'graduation_deferral' &&
     /중에도|자도|인데도|상태에서도/.test(query) &&
     state.activeTopic &&
     ['retake', 'credit_waiver'].includes(state.activeTopic)
+  ) {
+    return {
+      activeTopic: state.activeTopic,
+      previousTopic: state.previousTopic,
+      topicSwitched: false,
+      mentionedTopics: mentioned,
+    };
+  }
+
+  // Special case 3: "휴학생도 사용할 수 있나?" / "졸업생도 돼?" while discussing benefits/services -> keep active topic!
+  if (
+    mentioned.length === 1 &&
+    mentioned[0] === 'leave_of_absence' &&
+    /휴학생도|휴학\s*중에도|휴학\s*상태에서도/.test(query) &&
+    /(?:사용|이용|쓸|설치|신청|가능|돼|되나|받을|혜택)/.test(query) &&
+    state.activeTopic &&
+    ['student_benefit', 'scholarship', 'certificate', 'career', 'extracurricular'].includes(state.activeTopic)
   ) {
     return {
       activeTopic: state.activeTopic,
@@ -148,8 +184,20 @@ export function resolveTopic(
     };
   }
 
-  // No explicit topic in utterance: carry over activeTopic if we have an active conversation
-  if (state.activeTopic && (state.turnCount > 0 || entities.degreeType || entities.studentType)) {
+  // No explicit topic in utterance: carry over activeTopic ONLY if utterance is elliptical/contextual
+  // (never force-keep an unrelated previous topic when the user asks a long self-contained new question)
+  const isEllipticalOrContextual =
+    query.trim().length <= 24 ||
+    /^(?:그럼|그러면|근데|그런데|혹시|아니|아뇨|말고|거기|그거|그건|이거|이건|어디서|언제까지|며칠|몇\s*번|몇\s*회)/.test(
+      query.trim()
+    ) ||
+    /(?:은\??|는\??|도\s*(?:가능|돼|되나|사용|이용|포함|해당)|수업은|과목은|경우는|어디서|언제까지)/.test(
+      query.trim()
+    ) ||
+    Boolean(entities.degreeType || entities.studentType || entities.courseGrade || entities.collegeOrDept) ||
+    Boolean(state.pendingClarification);
+
+  if (state.activeTopic && state.turnCount > 0 && isEllipticalOrContextual) {
     return {
       activeTopic: state.activeTopic,
       previousTopic: state.previousTopic,

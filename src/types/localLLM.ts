@@ -132,4 +132,6 @@ export interface LocalLLMMeta {
   fallbackReason?: string;
   latencyMs?: number;
   naturalExplanation?: string;
+  usedLLMQueryUnderstanding?: boolean;
+  relevanceValidated?: boolean;
 }

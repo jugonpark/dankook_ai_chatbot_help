@@ -82,6 +82,91 @@ export interface PendingClarification {
   options: Array<{ label: string; value: string }>;
 }
 
+export type RequestedAnswerType =
+  | 'definition'
+  | 'yes_no'
+  | 'numeric_limit'
+  | 'deadline'
+  | 'procedure'
+  | 'location'
+  | 'documents'
+  | 'cost'
+  | 'comparison'
+  | 'exception'
+  | 'calculation'
+  | 'personal_decision'
+  | 'explanation';
+
+export type ContextRelation =
+  | 'new_question'
+  | 'follow_up'
+  | 'correction'
+  | 'add_condition'
+  | 'topic_switch'
+  | 'multi_question';
+
+export interface QueryUnderstandingResult {
+  originalQuery: string;
+  normalizedQuery: string;
+  topics: ConversationTopic[];
+  intent: ConversationIntent;
+  requestedAnswer: RequestedAnswerType;
+  requestedFacts: string[];
+  entities: ExtractedEntities;
+  explicitConstraints: string[];
+  missingInformation: string[];
+  contextRelation: ContextRelation;
+  requiredTools: string[];
+  needsClarification: boolean;
+  clarificationQuestion: string | null;
+  source?: 'rule' | 'local-llm';
+}
+
+export type EvidenceUnitKind =
+  | 'article'
+  | 'paragraph'
+  | 'item'
+  | 'table_row'
+  | 'notice'
+  | 'life_item';
+
+export interface EvidenceUnit {
+  id: string;
+  kind: EvidenceUnitKind;
+  sourceLabel: string;
+  articleId?: string;
+  paragraphNumber?: number;
+  tableId?: string;
+  rowIndex?: number;
+  lifeItemId?: string;
+  noticeId?: string;
+  text: string;
+  relevanceScore: number;
+  matchedFacts: string[];
+}
+
+export type EvidenceSufficiencyStatus =
+  | 'supported'
+  | 'partially_supported'
+  | 'unsupported'
+  | 'conflicting';
+
+export interface FactSupportItem {
+  fact: string;
+  status: EvidenceSufficiencyStatus;
+  evidenceUnitIds: string[];
+  note?: string;
+}
+
+export interface EvidenceSufficiencyCheck {
+  overallStatus: EvidenceSufficiencyStatus;
+  factChecks: FactSupportItem[];
+  supportedFacts: string[];
+  unsupportedFacts: string[];
+  needsSupplementarySearch: boolean;
+  supplementaryQuery?: string;
+}
+
 export interface DialogueTurnSummary {
   turn: number;
   userQuery: string;
@@ -108,6 +193,7 @@ export interface DialogueState {
   previousQuery: string | null;
   rewrittenQuery: string | null;
   lastRetrievedArticles: Article[];
+  lastLifeItemIds?: string[];
   lastAnswerSummary: string | null;
   dialogueHistory: DialogueTurnSummary[];
   turnCount: number;
@@ -142,4 +228,7 @@ export interface ConversationMeta {
   quickReplies?: string[];
   comparisonTable?: ComparisonTableData;
   calculationResult?: CalculationResultData;
+  understanding?: QueryUnderstandingResult;
+  evidenceUnits?: EvidenceUnit[];
+  evidenceSufficiency?: EvidenceSufficiencyCheck;
 }

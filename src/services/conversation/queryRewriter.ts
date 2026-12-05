@@ -4,6 +4,7 @@ import type {
   DialogueState,
   ExtractedEntities,
 } from '../../types/conversation';
+import { isReplyToPendingClarification } from './queryUnderstanding';
 import { TOPIC_LABELS } from './topicTracker';
 
 const DEGREE_LABELS = {
@@ -36,7 +37,11 @@ export function rewriteContextualQuery(params: {
   const original = query.trim();
 
   // Case 1: Answering a pending slot clarification ("학부야", "대학원이야", "석사")
-  if (state.pendingClarification) {
+  // Only apply if the user actually answered the clarification — NOT if they asked a brand-new question!
+  if (
+    state.pendingClarification &&
+    isReplyToPendingClarification(original, state, mentionedTopics, entities)
+  ) {
     const base = state.pendingClarification.originalQuery;
     const qualifierParts: string[] = [];
     if (entities.studentType === 'graduate') qualifierParts.push('대학원');
@@ -55,6 +60,20 @@ export function rewriteContextualQuery(params: {
   // Case 2: Explicit new topic or first turn -> do NOT inject previous topic
   if (state.turnCount === 0 || topicSwitched || !activeTopic || activeTopic === 'general') {
     return { originalQuery: original, rewrittenQuery: original, wasRewritten: false };
+  }
+
+  // Case 2.5: Campus-life benefit follow-up (e.g., "휴학생도 사용할 수 있나?" after MS 365 / Excel)
+  if (activeTopic === 'student_benefit' && !mentionedTopics.includes('student_benefit')) {
+    const lastLifeHint = state.lastLifeItemIds?.includes('DKU-LIFE-BENEFIT-MS365')
+      ? 'Microsoft 365 오피스 엑셀'
+      : state.lastLifeItemIds?.includes('DKU-LIFE-BENEFIT-MATLAB')
+        ? 'MATLAB 매트랩'
+        : '학생 혜택 무료 소프트웨어';
+    return {
+      originalQuery: original,
+      rewrittenQuery: `${lastLifeHint} ${original}`.trim(),
+      wasRewritten: true,
+    };
   }
 
   // Case 3: Current query already explicitly mentions the topic AND isn't a short correction

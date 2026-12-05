@@ -139,6 +139,7 @@ export function AnswerCard({
 }: AnswerCardProps) {
   const [showOriginal, setShowOriginal] = useState(false);
   const [showTable, setShowTable] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const [copied, setCopied] = useState(false);
   const [mutationHandled, setMutationHandled] = useState<'idle' | 'submitting' | 'confirmed' | 'cancelled' | 'error'>('idle');
 
@@ -686,26 +687,45 @@ export function AnswerCard({
         </div>
       )}
 
-      {/* 2. Conditions & Exceptions (Clean left-border hierarchy, not heavy nested cards) */}
-      {answer.conditions.length > 0 && (
-        <div className="border-l-2 border-[#2563eb] pl-4">
-          <h3 className="mb-1.5 text-[14px] font-bold text-[#102e60]">적용 조건 및 세부 기준</h3>
-          <ul className="list-disc space-y-1.5 pl-4 text-[15px] leading-[1.65] text-[#172033]">
-            {answer.conditions.map((c, i) => (
-              <li key={i}>{c}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {answer.exceptions.length > 0 && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
-          <h3 className="mb-1.5 text-[14px] font-bold text-amber-950">예외사항 및 주의점</h3>
-          <ul className="list-disc space-y-1.5 pl-4 text-[15px] leading-[1.65] text-amber-950">
-            {answer.exceptions.map((e, i) => (
-              <li key={i}>{e}</li>
-            ))}
-          </ul>
+      {/* 2. Collapsible Conditions & Exceptions (Natural text first; expand details on demand) */}
+      {(answer.conditions.length > 0 || answer.exceptions.length > 0) && (
+        <div className="rounded-xl border border-[#e2e8f0] bg-white">
+          <button
+            type="button"
+            onClick={() => setShowDetails((v) => !v)}
+            className="flex w-full items-center justify-between px-4 py-2.5 text-[13px] font-semibold text-[#102e60] hover:bg-[#f8fafc]"
+          >
+            <span>
+              {showDetails
+                ? '세부 조건 및 예외사항 접기'
+                : `세부 조건 · 예외사항 보기 (${answer.conditions.length + answer.exceptions.length}건)`}
+            </span>
+            {showDetails ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </button>
+          {showDetails && (
+            <div className="space-y-3 border-t border-[#e2e8f0] px-4 py-3">
+              {answer.conditions.length > 0 && (
+                <div className="border-l-2 border-[#2563eb] pl-3.5">
+                  <h3 className="mb-1 text-[13px] font-bold text-[#102e60]">적용 조건 및 세부 기준</h3>
+                  <ul className="list-disc space-y-1 pl-4 text-[14px] leading-[1.6] text-[#172033]">
+                    {answer.conditions.map((c, i) => (
+                      <li key={i}>{c}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {answer.exceptions.length > 0 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-2.5">
+                  <h3 className="mb-1 text-[13px] font-bold text-amber-950">예외사항 및 주의점</h3>
+                  <ul className="list-disc space-y-1 pl-4 text-[14px] leading-[1.6] text-amber-950">
+                    {answer.exceptions.map((e, i) => (
+                      <li key={i}>{e}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

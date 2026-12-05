@@ -1,5 +1,6 @@
 import type { AIMode, LocalLLMStatus } from '../../types/localLLM';
 import type { StructuredAnswer } from '../../types/regulation';
+import { validateLLMOutputRelevance } from './answerRelevanceValidator';
 import { validateAnswerStyle } from './answerStyleValidator';
 import { buildGroundedContext } from './contextBuilder';
 import { selectEvidenceForAnswer } from './evidenceSelector';
@@ -8,6 +9,8 @@ import { decideHybridRoute } from './hybridRouter';
 import { parseGroundedExplanationOutput } from './outputSchemas';
 import { GROUNDED_EXPLANATION_SYSTEM_PROMPT } from './promptTemplates';
 import { buildResponsePlan } from './responsePlanner';
+import { enhanceQueryUnderstandingWithLLM } from '../conversation/queryUnderstanding';
+import { TOPIC_LABELS } from '../conversation/topicTracker';
 
 export type LLMGenerateFn = (params: {
   systemPrompt: string;
@@ -104,13 +107,27 @@ export async function enhanceAnswerWithLocalLLM(params: {
   const allowedFactIds = ctx.facts.map((f) => f.factId);
   let lastFailReason = '';
   let totalLatencyMs = 0;
+  let usedLLMQueryUnderstanding = false;
 
-  // Step 4: Up to 2 attempts (1 initial + 1 limited retry on style/evidence violation)
+  // Advanced AI mode: bounded 1-shot Local LLM Query Understanding (schema-validated, rule fallback)
+  if (route.useLLMQueryUnderstanding && prunedAnswer.conversationMeta?.understanding) {
+    const quRes = await enhanceQueryUnderstandingWithLLM({
+      ruleUnderstanding: prunedAnswer.conversationMeta.understanding,
+      recentHistory: recentUserQueries,
+      generate,
+    });
+    usedLLMQueryUnderstanding = quRes.usedLLM;
+  }
+
+  const prevTopic = prunedAnswer.conversationMeta?.previousTopic;
+  const previousTopicLabel = prevTopic ? TOPIC_LABELS[prevTopic] : null;
+
+  // Step 4: Up to 2 attempts (1 initial + 1 limited retry on style/evidence/relevance violation)
   for (let attempt = 0; attempt < 2; attempt++) {
     const promptForAttempt =
       attempt === 0
         ? ctx.userPrompt
-        : `${ctx.userPrompt}\n\n[수정 지시] 이전 출력이 다음 이유로 거절되었습니다: ${lastFailReason}. 내부 ID(FACT-1 등)와 역할 소개를 빼고, 공식 규정명과 수치·예외를 정확히 지켜 ${plan.maxChars}자 이내의 자연스러운 해요체 JSON으로 다시 작성하세요.`;
+        : `${ctx.userPrompt}\n\n[수정 지시] 이전 출력이 다음 이유로 거절되었습니다: ${lastFailReason}. 내부 ID(FACT-1 등)와 역할 소개를 빼고, 사용자 질문에 직접 답하며 공식 규정명·수치·부등호·예외를 정확히 지켜 ${plan.maxChars}자 이내의 자연스러운 해요체 JSON으로 다시 작성하세요.`;
 
     try {
       const gen = await generate({
@@ -150,6 +167,20 @@ export async function enhanceAnswerWithLocalLLM(params: {
         continue;
       }
 
+      const relevanceCheck = validateLLMOutputRelevance({
+        query,
+        output: parsed.data,
+        understanding: prunedAnswer.conversationMeta?.understanding,
+        providedArticles: evidence.selectedArticles,
+        providedEvidenceTexts: (prunedAnswer.conversationMeta?.evidenceUnits ?? []).map((u) => u.text),
+        previousTopicLabel,
+        topicSwitched: prunedAnswer.conversationMeta?.topicSwitched ?? false,
+      });
+      if (!relevanceCheck.passed) {
+        lastFailReason = `답변 적합성 검증 실패(${relevanceCheck.violations.map((v) => v.rule).join(', ')})`;
+        continue;
+      }
+
       // Passed BOTH EvidenceValidator and AnswerStyleValidator!
       // Filter LLM follow-up suggestions against already-asked queries
       const askedLower = [query, ...recentUserQueries].map((s) => s.replace(/\s+/g, '').toLowerCase());
@@ -173,6 +204,8 @@ export async function enhanceAnswerWithLocalLLM(params: {
           fallbackTriggered: false,
           latencyMs: totalLatencyMs,
           naturalExplanation: parsed.data.naturalExplanation,
+          usedLLMQueryUnderstanding,
+          relevanceValidated: true,
         },
       };
     } catch (err) {
