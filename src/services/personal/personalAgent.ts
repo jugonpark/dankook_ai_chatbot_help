@@ -1093,45 +1093,77 @@ export class PersonalAgentController {
       }
     }
 
-    // 2.54 DAN:IT Notice-to-Action MVP (2 verified EEE notices)
+    // 2.54 DAN:IT Notice-to-Action MVP (2 verified EEE notices + English exemption credit impact)
     if (/공학\s*인증\s*포기|영어\s*교과\s*면제|내게\s*해당하는\s*공지|학과\s*공지\s*(?:확인|판정|보여)/.test(trimmed)) {
       const tNotice = performance.now();
       const snap = await this.repo.loadSnapshot();
       const evaluated = evaluateAllVerifiedNotices(snap.profile, snap.noticeStates ?? {}, now);
+      const isEnglishQuery = /영어\s*교과\s*면제/.test(trimmed);
       const filtered = /공학\s*인증/.test(trimmed)
         ? evaluated.filter((e) => e.notice.id === 'notice-eee-abeek-waiver')
-        : /영어\s*교과\s*면제/.test(trimmed)
+        : isEnglishQuery
           ? evaluated.filter((e) => e.notice.id === 'notice-eee-english-exemption')
           : evaluated;
       const latencyMs = Math.max(1, Math.round(performance.now() - tNotice));
       const lead = filtered[0];
+
+      // Personal credit-impact analysis for English exemption using academicMetrics.ts
+      let englishImpactItem: { id: string; category: 'academic'; title: string; detail: string } | null = null;
+      let englishLeadSuffix = '';
+      if (isEnglishQuery) {
+        const sum = computePersonalAcademicSummary(snap.courses, snap.profile);
+        const targetCr = sum.graduationProgress.targetCredits;
+        const remainCr = sum.graduationProgress.remainingCredits;
+        if (snap.courses.length === 0 || targetCr === null) {
+          englishImpactItem = {
+            id: 'notice-eng-impact',
+            category: 'academic',
+            title: '영어교과 면제 학점 영향 분석 (데이터 부족으로 잔여학점 미확정)',
+            detail: `현재 MY 단잇 등록 취득학점은 ${sum.earnedCredits}학점(일반 P 과목 ${sum.passCredits}학점 포함), 졸업 목표학점은 ${targetCr !== null ? `${targetCr}학점` : '미설정'}입니다. 성적 기록이 불완전하거나 졸업 목표학점이 미설정되어 정확한 부족학점을 확정하지 않았습니다. 단, 영어교과 면제 Pass는 일반 P 과목과 달리 취득학점이 0학점이므로 부족한 졸업학점은 다른 교과로 대체 이수해야 하며, 기존 F 성적이 있더라도 삭제되지 않습니다.`,
+          };
+          englishLeadSuffix =
+            ' (참고: 영어교과 면제 Pass는 취득학점이 부여되지 않으며, 현재 성적/졸업목표 미완비로 잔여학점은 확정하지 않았습니다.)';
+        } else {
+          englishImpactItem = {
+            id: 'notice-eng-impact',
+            category: 'academic',
+            title: `영어교과 면제 전후 학점 비교 (취득 ${sum.earnedCredits} → ${sum.earnedCredits}학점 · 잔여 ${remainCr} → ${remainCr}학점)`,
+            detail: `사용자 설정 졸업 목표(${targetCr}학점) 대비 현재 취득학점은 ${sum.earnedCredits}학점(일반 P 과목 ${sum.passCredits}학점 포함)입니다. 영어교과 면제는 일반 P 과목과 달리 학점이 부여되지 않는 Pass 처리이므로 면제 후에도 취득학점은 ${sum.earnedCredits}학점, 잔여학점은 ${remainCr}학점으로 동일합니다. 부족한 ${remainCr}학점은 다른 교과로 이수해야 하며, 기존 F 성적이 있는 경우에도 기존 F는 그대로 유지됩니다.`,
+          };
+          englishLeadSuffix = ` 현재 등록 성적 기준 면제 전후 취득학점은 ${sum.earnedCredits}학점(변동 없음), 목표(${targetCr}학점) 대비 잔여학점은 ${remainCr}학점으로 동일합니다.`;
+        }
+      }
+
       return this.buildPersonalAnswer({
         query: trimmed,
         scope,
         goalLabel: 'Notice-to-Action (검수된 전자전기공학과 공지 판정)',
         coreAnswer: lead
-          ? `[${lead.status}] ${lead.notice.shortTitle}: ${lead.headline}. 지금 할 행동: ${lead.nextAction}`
+          ? `[${lead.status}] ${lead.notice.shortTitle}: ${lead.headline}. 지금 할 행동: ${lead.nextAction}${englishLeadSuffix}`
           : '현재 검수된 전자전기공학과 공지 2건을 기준으로 확인해 드립니다.',
         card: {
           kind: 'action_plan',
           title: '내게 해당하는 공식 학과 공지 (전자전기공학과 검수 2건 MVP)',
-          headline: `검수 기준일 2026-12-05 · 학교 전체 공지 자동 수집이 아닌 직접 검수 공지 기반`,
-          actionItems: filtered.map((ev) => ({
-            id: `notice-${ev.notice.id}`,
-            category: 'academic',
-            title: `[${ev.status}] ${ev.notice.shortTitle} (${ev.dDayLabel} · 마감 ${ev.notice.deadlineIso})`,
-            detail: `${ev.nextAction} | 근거: ${ev.reason} | 제출/신청: ${ev.notice.submissionPath}`,
-          })),
+          headline: `검수 기준일 2026-12-05 (Asia/Seoul) · 학교 전체 공지 자동 수집이 아닌 직접 검수 공지 기반`,
+          actionItems: [
+            ...filtered.map((ev) => ({
+              id: `notice-${ev.notice.id}`,
+              category: 'academic' as const,
+              title: `[${ev.status}] ${ev.notice.shortTitle} (${ev.dDayLabel} · 마감 ${ev.notice.deadlineIso})`,
+              detail: `${ev.nextAction} | 근거: ${ev.reason} | 제출/신청: ${ev.notice.submissionPath}`,
+            })),
+            ...(englishImpactItem ? [englishImpactItem] : []),
+          ],
           assumptions: [
-            '사용자가 입력하지 않은 학과·학번·졸업예정·영어성적 정보는 임의로 가정하지 않습니다.',
-            '영어교과 면제 승인 시 Pass(P)로만 인정되며 일반 취득학점은 부여되지 않습니다.',
+            '사용자가 입력하지 않은 캠퍼스·학과·학번·편입/전과·졸업예정·영어이수 정보는 임의로 가정하지 않습니다.',
+            '영어교과 면제 승인 시 Pass(P)로만 인정되며 일반 취득학점은 부여되지 않습니다(기존 F 성적 유지).',
           ],
         },
         steps: [
           {
             stepId: 'notice-to-action',
             toolId: 'getGraduationProgress',
-            label: '검수 공지 개인화 판정',
+            label: isEnglishQuery ? '영어교과 면제 판정 및 학점 영향 분석' : '검수 공지 개인화 판정',
             status: 'completed',
             input: { noticeCount: filtered.length },
             evidenceIds: [],

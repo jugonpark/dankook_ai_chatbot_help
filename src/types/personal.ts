@@ -45,7 +45,8 @@ export interface PersonalCourseRecord {
   updatedAt: number;
 }
 
-export type NoticeSubmissionState = 'submitted' | 'not_submitted' | 'unknown';
+export type NoticeSubmissionState = 'submitted' | 'approved' | 'not_submitted' | 'unknown';
+export type EnglishCourseStatus = 'not_taken' | 'passed' | 'failed_f';
 
 export interface PersonalAcademicProfile {
   targetGpa: number | null;
@@ -54,7 +55,8 @@ export interface PersonalAcademicProfile {
   geTargetCredits: number | null;
   activeAcademicYear?: number | null; // Explicit active term for timetable filtering
   activeSemester?: SemesterTerm | null;
-  // Optional student context for Notice-to-Action (never fabricated when null/undefined)
+  // Optional student context for Notice-to-Action (tri-state: null/undefined = 미입력, never fabricated!)
+  campus?: 'jukjeon' | 'cheonan' | null;
   department?: string | null;
   admissionYear?: number | null;
   expectedGraduationTerm?: string | null; // e.g. '2027-02'
@@ -62,6 +64,7 @@ export interface PersonalAcademicProfile {
   isOnLeave?: boolean | null;
   isEarlyGraduation?: boolean | null;
   hasQualifyingEnglishScore?: boolean | null;
+  englishCourseStatus?: EnglishCourseStatus | null;
   updatedAt: number;
 }
 

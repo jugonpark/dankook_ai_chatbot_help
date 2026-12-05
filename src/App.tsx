@@ -287,8 +287,14 @@ export default function App() {
               personalSnapshot={personal.snapshot}
               personalSummary={personal.summary}
               isDemoMode={personal.isDemoMode}
-              onEnterDemoMode={() => void personal.enterDemoMode()}
-              onExitDemoMode={() => void personal.exitDemoMode()}
+              onEnterDemoMode={() => {
+                startNewChat();
+                void personal.enterDemoMode();
+              }}
+              onExitDemoMode={() => {
+                startNewChat();
+                void personal.exitDemoMode();
+              }}
               onSetNoticeState={(noticeId, st) => void personal.setNoticeState(noticeId, st)}
               onToggleFavorite={toggleFavorite}
               onChangeScope={setScope}
@@ -373,6 +379,8 @@ export default function App() {
                   onRestoreBackup={personal.restoreSnapshot}
                   articleMap={articleMap}
                   onOpenArticle={handleOpenArticle}
+                  isDemoMode={personal.isDemoMode}
+                  onSyncCampus={(campus) => updateProfile({ campus })}
                   onGoToChatWithPrompt={(prompt) => {
                     setActiveTab('chat');
                     void handleSend(prompt);

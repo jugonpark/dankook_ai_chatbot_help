@@ -36,6 +36,7 @@ const ProfileSchema = z.object({
   geTargetCredits: z.number().min(0).max(100).nullable(),
   activeAcademicYear: z.number().int().min(2000).max(2040).nullable().optional(),
   activeSemester: SemesterTermSchema.nullable().optional(),
+  campus: z.enum(['jukjeon', 'cheonan']).nullable().optional(),
   department: z.string().nullable().optional(),
   admissionYear: z.number().int().min(2000).max(2040).nullable().optional(),
   expectedGraduationTerm: z.string().nullable().optional(),
@@ -43,6 +44,7 @@ const ProfileSchema = z.object({
   isOnLeave: z.boolean().nullable().optional(),
   isEarlyGraduation: z.boolean().nullable().optional(),
   hasQualifyingEnglishScore: z.boolean().nullable().optional(),
+  englishCourseStatus: z.enum(['not_taken', 'passed', 'failed_f']).nullable().optional(),
   updatedAt: z.number(),
 });
 
@@ -77,7 +79,9 @@ export const PersonalBackupSchema = z.object({
   courses: z.array(CourseRecordSchema),
   timetable: z.array(TimetableSchema).default([]),
   tasks: z.array(TaskSchema).default([]),
-  noticeStates: z.record(z.string(), z.enum(['submitted', 'not_submitted', 'unknown'])).optional(),
+  noticeStates: z
+    .record(z.string(), z.enum(['submitted', 'approved', 'not_submitted', 'unknown']))
+    .optional(),
   auditLog: z.array(z.any()).default([]),
 });
 

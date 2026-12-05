@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GRADE_POINTS, RETAKE_MAX_GRADE_POINT } from '../src/services/gpaCalculator';
+import { computePersonalAcademicSummary } from '../src/services/personal/academicMetrics';
 import {
   buildAcademicAdminPlan,
   computeJointOptimalGpaPlan,
@@ -221,25 +222,61 @@ describe('DAN:IT Final Competition Readiness & Notice-to-Action (P0-1 ~ P0-6)', 
       evaluateNoticeForStudent(abeem, { ...baseProfile, department: '전자전기공학과', admissionYear: 2025 }, 'not_submitted', beforeDeadline).status
     ).toBe('해당 없음');
 
-    // EEE 22학번 branching on submission state
-    const eee22 = { ...baseProfile, department: '전자전기공학과', admissionYear: 2022, isTransferOrChangeMajor: false };
+    // EEE 22학번 branching on submission state + tri-state transfer guard + KST window + phone/resubmission rule
+    const eee22 = {
+      ...baseProfile,
+      campus: 'jukjeon' as const,
+      department: '전자전기공학과',
+      admissionYear: 2022,
+      isTransferOrChangeMajor: false,
+    };
+    // Tri-state: missing isTransferOrChangeMajor must NOT confirm '해야 할 일'
+    expect(
+      evaluateNoticeForStudent(abeem, { ...eee22, isTransferOrChangeMajor: null }, 'not_submitted', beforeDeadline).status
+    ).toBe('확인 필요');
+    // Cheonan campus -> 해당 없음
+    expect(
+      evaluateNoticeForStudent(abeem, { ...eee22, campus: 'cheonan' }, 'not_submitted', beforeDeadline).status
+    ).toBe('해당 없음');
+
     expect(evaluateNoticeForStudent(abeem, eee22, 'not_submitted', beforeDeadline).status).toBe('해야 할 일');
-    expect(evaluateNoticeForStudent(abeem, eee22, 'unknown', beforeDeadline).status).toBe('확인 필요');
+    const unknownRes = evaluateNoticeForStudent(abeem, eee22, 'unknown', beforeDeadline);
+    expect(unknownRes.status).toBe('확인 필요');
+    expect(unknownRes.nextAction).toContain('전화 문의');
+    expect(unknownRes.nextAction).toContain('다시 제출');
     expect(evaluateNoticeForStudent(abeem, eee22, 'submitted', beforeDeadline).status).toBe('완료');
     expect(evaluateNoticeForStudent(abeem, eee22, 'not_submitted', afterDeadline).status).toBe('마감');
 
-    // English exemption (2027-02) + Pass/non-credit distinction
+    // English exemption (2027-02) + Pass/non-credit + englishCourseStatus + submitted vs approved + KST start/end
     const grad27 = {
       ...eee22,
       expectedGraduationTerm: '2027-02',
       isEarlyGraduation: false,
       isOnLeave: false,
       hasQualifyingEnglishScore: true,
+      englishCourseStatus: 'not_taken' as const,
     };
     const engRes = evaluateNoticeForStudent(eng, grad27, 'not_submitted', beforeDeadline);
     expect(engRes.status).toBe('선택 신청');
     expect(engRes.nextAction).toContain('Pass');
-    expect(engRes.nextAction).toContain('취득학점 미부여');
+    expect(engRes.nextAction).toContain('취득학점은 부여되지 않');
+
+    // Already passed English course -> 해당 없음
+    expect(
+      evaluateNoticeForStudent(eng, { ...grad27, englishCourseStatus: 'passed' }, 'not_submitted', beforeDeadline).status
+    ).toBe('해당 없음');
+    // Failed F English course -> allowed with F-retained warning
+    const engF = evaluateNoticeForStudent(eng, { ...grad27, englishCourseStatus: 'failed_f' }, 'not_submitted', beforeDeadline);
+    expect(engF.status).toBe('선택 신청');
+    expect(engF.nextAction).toContain('기존 F 성적은 삭제되지 않습니다');
+
+    // Submitted (pending approval) vs Approved
+    expect(evaluateNoticeForStudent(eng, grad27, 'submitted', beforeDeadline).status).toBe('확인 필요');
+    expect(evaluateNoticeForStudent(eng, grad27, 'approved', beforeDeadline).status).toBe('완료');
+
+    // Asia/Seoul start time check (2026-12-04 09:30 KST -> before 10:00 KST start)
+    const beforeEngStart = new Date('2026-12-04T09:30:00+09:00');
+    expect(evaluateNoticeForStudent(eng, grad27, 'not_submitted', beforeEngStart).isBeforeStart).toBe(true);
 
     // Early graduation or leave -> 해당 없음
     expect(
@@ -250,13 +287,21 @@ describe('DAN:IT Final Competition Readiness & Notice-to-Action (P0-1 ~ P0-6)', 
     ).toBe('해당 없음');
   });
 
-  it('P0-4 & P0-5. Demo Mode 가상 데이터, 고정 과거 날짜 제거, 대화형 공지 판정 검증', async () => {
+  it('P0-4 & P0-5. Demo Mode 124학점 실제 계산, 영어교과 면제 전후 잔여학점 비교, 고정 과거 날짜 제거 검증', async () => {
     const demo = createDemoStudentSnapshot();
     expect(demo.profile.department).toBe('전자전기공학과');
-    const demoNotices = evaluateAllVerifiedNotices(demo.profile, demo.noticeStates, new Date(2026, 11, 5));
+
+    // Verify 124 earned credits & 3 retake candidates are computed from real virtual courses (not hardcoded!)
+    const demoSummary = computePersonalAcademicSummary(demo.courses, demo.profile);
+    expect(demoSummary.earnedCredits).toBe(124);
+    expect(demoSummary.graduationProgress.targetCredits).toBe(130);
+    expect(demoSummary.graduationProgress.remainingCredits).toBe(6);
+    expect(demoSummary.retakeCandidates).toHaveLength(3);
+
+    const demoNotices = evaluateAllVerifiedNotices(demo.profile, demo.noticeStates, new Date('2026-12-05T12:00:00+09:00'));
     expect(demoNotices).toHaveLength(2);
-    expect(demoNotices[0].status).toBe('확인 필요'); // unknown
-    expect(demoNotices[1].status).toBe('선택 신청'); // 2027-02 + English score true
+    expect(demoNotices.find((n) => n.notice.id === 'notice-eee-abeek-waiver')?.status).toBe('확인 필요');
+    expect(demoNotices.find((n) => n.notice.id === 'notice-eee-english-exemption')?.status).toBe('선택 신청');
 
     // No hardcoded past dates in Academic Admin Resolution Plan
     const plan1 = buildAcademicAdminPlan({
@@ -268,7 +313,7 @@ describe('DAN:IT Final Competition Readiness & Notice-to-Action (P0-1 ~ P0-6)', 
     expect(plan1.suggestedSchedulePrompt).not.toContain('2026-08-10');
     expect(plan1.suggestedSchedulePrompt).not.toContain('2026-08-20');
 
-    // Conversational Notice-to-Action query leads with conclusion & action
+    // Conversational Notice-to-Action query + English exemption credit impact
     const backend = new MemoryStorageBackend();
     await backend.write(demo);
     const agent = new PersonalAgentController(new PersonalAcademicRepository(backend));
@@ -276,9 +321,28 @@ describe('DAN:IT Final Competition Readiness & Notice-to-Action (P0-1 ~ P0-6)', 
       conversationId: 'n-1',
       query: '공학인증 포기서 내야 해?',
       scope: 'undergraduate',
-      now: new Date(2026, 11, 5),
+      now: new Date('2026-12-05T12:00:00+09:00'),
     });
     expect(ans?.coreAnswer).toContain('[확인 필요]');
-    expect(ans?.coreAnswer).toContain('제2공학관 215호');
+    expect(ans?.coreAnswer).toContain('전화 문의');
+
+    const engAns = await agent.tryHandlePersonalTurn({
+      conversationId: 'n-2',
+      query: '영어교과 면제 신청하면 졸업 잔여학점 어떻게 돼?',
+      scope: 'undergraduate',
+      now: new Date('2026-12-05T12:00:00+09:00'),
+    });
+    expect(engAns?.coreAnswer).toContain('124학점');
+    expect(engAns?.coreAnswer).toContain('잔여학점은 6학점');
+
+    // Empty courses -> refuses to fabricate remaining credits
+    const emptyAgent = new PersonalAgentController(new PersonalAcademicRepository(new MemoryStorageBackend()));
+    const emptyEngAns = await emptyAgent.tryHandlePersonalTurn({
+      conversationId: 'n-3',
+      query: '영어교과 면제 신청하면 학점 어떻게 돼?',
+      scope: 'undergraduate',
+      now: new Date('2026-12-05T12:00:00+09:00'),
+    });
+    expect(emptyEngAns?.coreAnswer).toContain('확정하지 않았습니다');
   });
 });

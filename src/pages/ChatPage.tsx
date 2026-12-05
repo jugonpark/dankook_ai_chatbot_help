@@ -171,11 +171,19 @@ export function ChatPage({
   }, [messages.length, isSearching]);
 
   const hasMessages = messages.length > 0;
+  const hasPersonalProfile = Boolean(
+    personalSnapshot &&
+      (personalSnapshot.profile.department ||
+        personalSnapshot.profile.admissionYear ||
+        personalSnapshot.profile.expectedGraduationTerm ||
+        personalSnapshot.profile.campus)
+  );
   const hasPersonalData = Boolean(
     personalSnapshot &&
       (personalSnapshot.courses.length > 0 ||
         personalSnapshot.timetable.length > 0 ||
-        personalSnapshot.tasks.length > 0)
+        personalSnapshot.tasks.length > 0 ||
+        hasPersonalProfile)
   );
 
   if (!hasMessages) {
@@ -302,12 +310,19 @@ export function ChatPage({
               '해당 없음': 'bg-slate-100 text-slate-600',
               마감: 'bg-slate-200 text-slate-700',
             };
+            const noticeCounts = evaluatedNotices.reduce(
+              (acc, ev) => {
+                acc[ev.status] = (acc[ev.status] ?? 0) + 1;
+                return acc;
+              },
+              {} as Partial<Record<NoticeActionStatus, number>>
+            );
             return (
               <div className="space-y-3">
                 {isDemoMode && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-[12px] text-amber-950">
                     <span>
-                      <strong>단잇 체험 모드</strong> (가상 학생: 전자전기공학과 22학번 · 2027.02 졸업예정) — 실제 내 데이터와 완전히 분리됩니다.
+                      <strong>단잇 체험 모드</strong> (가상 학생: 전자전기공학과 22학번 · 124학점 · 2027.02 졸업예정) — <strong>새로고침 시 초기화</strong>되며 실제 내 IndexedDB·대화 기록과 완전히 분리됩니다.
                     </span>
                     {onExitDemoMode && (
                       <button
@@ -324,12 +339,21 @@ export function ChatPage({
                 {/* Notice-to-Action MVP Card */}
                 <div className="rounded-2xl border border-[#bfdbfe] bg-white p-4 shadow-2xs space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-full bg-[#2F6EF7] px-2.5 py-0.5 text-[11px] font-bold text-white">
                         내게 해당하는 공지
                       </span>
-                      <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
-                        전자전기공학과 검수 공지 2건 시범 적용 (전체 자동수집 아님)
+                      <span className="text-[11.5px] font-bold text-rose-700">
+                        해야 할 일 {noticeCounts['해야 할 일'] ?? 0}
+                      </span>
+                      <span className="text-[11.5px] font-bold text-amber-800">
+                        확인 필요 {noticeCounts['확인 필요'] ?? 0}
+                      </span>
+                      <span className="text-[11.5px] font-bold text-blue-700">
+                        선택 신청 {noticeCounts['선택 신청'] ?? 0}
+                      </span>
+                      <span className="text-[11.5px] font-bold text-emerald-700">
+                        완료 {noticeCounts['완료'] ?? 0}
                       </span>
                     </div>
                     <button
@@ -340,6 +364,9 @@ export function ChatPage({
                       내 학적 프로필 수정 →
                     </button>
                   </div>
+                  <p className="text-[11.5px] text-[var(--text-secondary)]">
+                    전자전기공학과 검수 공지 2건 시범 적용 (Asia/Seoul 기준 · 학교 전체 공지 자동수집 아님)
+                  </p>
 
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     {evaluatedNotices.map((ev) => (
@@ -368,11 +395,17 @@ export function ChatPage({
                           {ev.notice.supportsSubmissionToggle && onSetNoticeState && (
                             <div className="flex flex-wrap items-center gap-1">
                               {(
-                                [
-                                  ['submitted', '이미 냄'],
-                                  ['not_submitted', '안 냄'],
-                                  ['unknown', '기억 안 남'],
-                                ] as Array<[NoticeSubmissionState, string]>
+                                ev.notice.id === 'notice-eee-english-exemption'
+                                  ? ([
+                                      ['not_submitted', '미신청'],
+                                      ['submitted', '신청 접수'],
+                                      ['approved', 'P 승인 완료'],
+                                    ] as Array<[NoticeSubmissionState, string]>)
+                                  : ([
+                                      ['submitted', '이미 냄'],
+                                      ['not_submitted', '안 냄'],
+                                      ['unknown', '기억 안 남'],
+                                    ] as Array<[NoticeSubmissionState, string]>)
                               ).map(([st, label]) => (
                                 <button
                                   key={st}
@@ -396,7 +429,9 @@ export function ChatPage({
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 font-semibold text-[#2F6EF7] hover:underline"
                             >
-                              공식 공지 원문 ({ev.dDayLabel})
+                              {ev.notice.sourceUrlScope === 'direct_post'
+                                ? `공식 공지 원문 (${ev.dDayLabel})`
+                                : `학과 공지 게시판 (${ev.dDayLabel})`}
                               <ExternalLink className="h-3 w-3" />
                             </a>
                             {ev.canRegisterDeadline && (

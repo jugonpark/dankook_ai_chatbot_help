@@ -42,6 +42,7 @@ import {
   SEMESTER_TERMS,
   type CourseCategory,
   type DayOfWeekKo,
+  type EnglishCourseStatus,
   type GradeStatus,
   type PersonalAcademicProfile,
   type PersonalAcademicSnapshot,
@@ -73,6 +74,8 @@ interface MyDanitPageProps {
   onGoToChatWithPrompt: (prompt: string) => void;
   articleMap?: Map<string, Article>;
   onOpenArticle?: (article: Article) => void;
+  isDemoMode?: boolean;
+  onSyncCampus?: (campus: 'jukjeon' | 'cheonan') => void;
 }
 
 type SubTab = 'grades' | 'decision' | 'timetable' | 'tasks' | 'backup';
@@ -115,11 +118,43 @@ export function MyDanitPage({
   onGoToChatWithPrompt,
   articleMap,
   onOpenArticle,
+  isDemoMode = false,
+  onSyncCampus,
 }: MyDanitPageProps) {
   const [tab, setTab] = useState<SubTab>('grades');
   const [strategyMaxCredits, setStrategyMaxCredits] = useState(19);
   const [strategyNewGrade, setStrategyNewGrade] = useState<Exclude<LetterGrade, 'P' | 'NP'>>('A');
   const [strategyGradDeferred, setStrategyGradDeferred] = useState(false);
+
+  // Real user academic profile inputs (tri-state: '' = 미입력, 'yes' = 예, 'no' = 아니요)
+  const boolToTri = (v: boolean | null | undefined): '' | 'yes' | 'no' =>
+    v === true ? 'yes' : v === false ? 'no' : '';
+  const triToBool = (v: string): boolean | null =>
+    v === 'yes' ? true : v === 'no' ? false : null;
+
+  const [profCampus, setProfCampus] = useState<'' | 'jukjeon' | 'cheonan'>(
+    snapshot.profile.campus ?? ''
+  );
+  const [profDept, setProfDept] = useState(snapshot.profile.department ?? '');
+  const [profAdmYear, setProfAdmYear] = useState(
+    snapshot.profile.admissionYear ? String(snapshot.profile.admissionYear) : ''
+  );
+  const [profGradTerm, setProfGradTerm] = useState(snapshot.profile.expectedGraduationTerm ?? '');
+  const [profTransfer, setProfTransfer] = useState<'' | 'yes' | 'no'>(
+    boolToTri(snapshot.profile.isTransferOrChangeMajor)
+  );
+  const [profLeave, setProfLeave] = useState<'' | 'yes' | 'no'>(
+    boolToTri(snapshot.profile.isOnLeave)
+  );
+  const [profEarlyGrad, setProfEarlyGrad] = useState<'' | 'yes' | 'no'>(
+    boolToTri(snapshot.profile.isEarlyGraduation)
+  );
+  const [profEngScore, setProfEngScore] = useState<'' | 'yes' | 'no'>(
+    boolToTri(snapshot.profile.hasQualifyingEnglishScore)
+  );
+  const [profEngCourse, setProfEngCourse] = useState<'' | EnglishCourseStatus>(
+    snapshot.profile.englishCourseStatus ?? ''
+  );
 
   // Add course form state
   const [year, setYear] = useState(2026);
@@ -326,6 +361,12 @@ export function MyDanitPage({
       {storageError && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[13px] text-rose-800">
           저장소 오류: {storageError}
+        </div>
+      )}
+
+      {isDemoMode && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[12.5px] text-amber-950">
+          <strong>단잇 체험 모드 (가상 학생 데이터)</strong> — 이 데이터는 새로고침 시 초기화되며 실제 사용자 IndexedDB와 완전히 분리됩니다.
         </div>
       )}
 
@@ -985,6 +1026,175 @@ export function MyDanitPage({
         };
         return (
           <div className="space-y-6">
+            {/* 0. Real User Academic Profile Form (for Notice-to-Action personalized matching) */}
+            <div className="rounded-2xl border border-[#bfdbfe] bg-[var(--surface)] p-5 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[15.5px] font-extrabold text-[var(--primary)]">
+                    내 학적 프로필 설정 (맞춤 공지 판정용 · 미입력 항목은 임의 가정 안 함)
+                  </h2>
+                  <p className="text-[12px] text-[var(--text-secondary)]">
+                    성적을 입력하지 않고 아래 프로필만 저장해도 첫 화면에 내게 해당하는 공식 공지 카드가 표시됩니다.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const parsedYear = profAdmYear.trim() ? Number(profAdmYear) : null;
+                    const nextCampus = profCampus || null;
+                    await onUpdateProfile({
+                      campus: nextCampus,
+                      department: profDept.trim() || null,
+                      admissionYear:
+                        parsedYear !== null && parsedYear >= 2000 && parsedYear <= 2035
+                          ? parsedYear
+                          : null,
+                      expectedGraduationTerm: profGradTerm.trim() || null,
+                      isTransferOrChangeMajor: triToBool(profTransfer),
+                      isOnLeave: triToBool(profLeave),
+                      isEarlyGraduation: triToBool(profEarlyGrad),
+                      hasQualifyingEnglishScore: triToBool(profEngScore),
+                      englishCourseStatus: profEngCourse || null,
+                    });
+                    if (nextCampus && onSyncCampus) {
+                      onSyncCampus(nextCampus);
+                    }
+                    showToast('학적 프로필이 저장되었어요. 첫 화면에서 맞춤 공지를 확인해 보세요.');
+                  }}
+                  className="min-h-[36px] rounded-xl bg-[var(--primary)] px-4 py-1.5 text-[12.5px] font-bold text-white hover:bg-[var(--primary-hover)]"
+                >
+                  학적 프로필 저장
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 text-[12.5px]">
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--text-secondary)]">캠퍼스</span>
+                  <select
+                    value={profCampus}
+                    onChange={(e) => setProfCampus(e.target.value as '' | 'jukjeon' | 'cheonan')}
+                    className="w-full rounded-lg border border-[var(--border)] bg-white px-2.5 py-1.5"
+                  >
+                    <option value="">미입력</option>
+                    <option value="jukjeon">죽전캠퍼스</option>
+                    <option value="cheonan">천안캠퍼스</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--text-secondary)]">소속 학과</span>
+                  <input
+                    type="text"
+                    list="danit-dept-list"
+                    value={profDept}
+                    onChange={(e) => setProfDept(e.target.value)}
+                    placeholder="예: 전자전기공학과"
+                    className="w-full rounded-lg border border-[var(--border)] bg-white px-2.5 py-1.5"
+                  />
+                  <datalist id="danit-dept-list">
+                    <option value="전자전기공학과" />
+                    <option value="융합반도체공학과" />
+                    <option value="소프트웨어학과" />
+                    <option value="컴퓨터공학과" />
+                  </datalist>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--text-secondary)]">입학연도 (학번)</span>
+                  <input
+                    type="number"
+                    min={2010}
+                    max={2030}
+                    value={profAdmYear}
+                    onChange={(e) => setProfAdmYear(e.target.value)}
+                    placeholder="예: 2022"
+                    className="w-full rounded-lg border border-[var(--border)] bg-white px-2.5 py-1.5"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--text-secondary)]">졸업예정 시기</span>
+                  <select
+                    value={profGradTerm}
+                    onChange={(e) => setProfGradTerm(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-white px-2.5 py-1.5"
+                  >
+                    <option value="">미입력</option>
+                    <option value="2027-02">2027년 2월 졸업예정</option>
+                    <option value="2027-08">2027년 8월 졸업예정</option>
+                    <option value="2028-02">2028년 2월 졸업예정</option>
+                    <option value="other">기타 / 해당 없음</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--text-secondary)]">편입 · 전과 여부</span>
+                  <select
+                    value={profTransfer}
+                    onChange={(e) => setProfTransfer(e.target.value as '' | 'yes' | 'no')}
+                    className="w-full rounded-lg border border-[var(--border)] bg-white px-2.5 py-1.5"
+                  >
+                    <option value="">미입력</option>
+                    <option value="no">아니요</option>
+                    <option value="yes">예 (편입·전과생)</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--text-secondary)]">휴학 여부</span>
+                  <select
+                    value={profLeave}
+                    onChange={(e) => setProfLeave(e.target.value as '' | 'yes' | 'no')}
+                    className="w-full rounded-lg border border-[var(--border)] bg-white px-2.5 py-1.5"
+                  >
+                    <option value="">미입력</option>
+                    <option value="no">아니요 (재학 중)</option>
+                    <option value="yes">예 (휴학 중)</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--text-secondary)]">조기졸업 여부</span>
+                  <select
+                    value={profEarlyGrad}
+                    onChange={(e) => setProfEarlyGrad(e.target.value as '' | 'yes' | 'no')}
+                    className="w-full rounded-lg border border-[var(--border)] bg-white px-2.5 py-1.5"
+                  >
+                    <option value="">미입력</option>
+                    <option value="no">아니요</option>
+                    <option value="yes">예 (조기졸업자)</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--text-secondary)]">공인영어 기준 충족(2년 내)</span>
+                  <select
+                    value={profEngScore}
+                    onChange={(e) => setProfEngScore(e.target.value as '' | 'yes' | 'no')}
+                    className="w-full rounded-lg border border-[var(--border)] bg-white px-2.5 py-1.5"
+                  >
+                    <option value="">미입력</option>
+                    <option value="no">아니요 / 미보유</option>
+                    <option value="yes">예 (TOEIC 850+ 등 충족)</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--text-secondary)]">영어교과 기존 이수 여부</span>
+                  <select
+                    value={profEngCourse}
+                    onChange={(e) => setProfEngCourse(e.target.value as '' | EnglishCourseStatus)}
+                    className="w-full rounded-lg border border-[var(--border)] bg-white px-2.5 py-1.5"
+                  >
+                    <option value="">미입력</option>
+                    <option value="not_taken">미이수</option>
+                    <option value="passed">기이수 (성적 취득 완료)</option>
+                    <option value="failed_f">F 학점 (기존 F 유지)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
             {/* 1. 나의 학사 건강진단 */}
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
