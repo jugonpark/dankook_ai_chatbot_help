@@ -367,6 +367,8 @@ export default function App() {
                   onClearGrades={personal.clearGradesOnly}
                   onClearAll={personal.clearAllPersonalData}
                   onRestoreBackup={personal.restoreSnapshot}
+                  articleMap={articleMap}
+                  onOpenArticle={handleOpenArticle}
                   onGoToChatWithPrompt={(prompt) => {
                     setActiveTab('chat');
                     void handleSend(prompt);

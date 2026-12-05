@@ -12,6 +12,11 @@ import { parseNaturalLanguageCourseCommand } from './nlCourseParser';
 import { parseNaturalLanguageScheduleCommand } from './nlScheduleParser';
 import { normalizeCourseKey, PersonalAcademicRepository } from './personalDb';
 import { buildGroundedExamStudyPlan, computeDeterministicRetakeStrategy } from './retakeStrategy';
+import {
+  buildAcademicAdminPlan,
+  runAcademicHealthCheck,
+  simulateAcademicStrategies,
+} from './decisionEngine';
 
 const CONFIRM_RE = /^(?:확인|저장|저장해|저장해줘|등록해|등록해줘|응|네|예|오케이|ok)[!?.~\s]*$/i;
 const CANCEL_RE = /^(?:취소|취소해|취소해줘|안\s*할래|그만|아니|아니요)[!?.~\s]*$/;
@@ -1084,6 +1089,159 @@ export class PersonalAgentController {
           });
         }
       }
+    }
+
+    // 2.55 DAN:IT Decision Engine — 1) 나의 학사 건강진단
+    if (/(?:학사\s*건강\s*진단|학사\s*진단|내\s*학사\s*상태\s*(?:진단|점검))/.test(trimmed)) {
+      const tDiag = performance.now();
+      const snap = await this.repo.loadSnapshot();
+      const report = runAcademicHealthCheck({
+        courses: snap.courses,
+        profile: snap.profile,
+        tasks: snap.tasks,
+        now,
+      });
+      const latencyMs = Math.max(1, Math.round(performance.now() - tDiag));
+      return this.buildPersonalAnswer({
+        query: trimmed,
+        scope,
+        goalLabel: 'DAN:IT 나의 학사 건강진단',
+        coreAnswer: `총 7개 학사 항목을 진단했어요: 충족 ${report.counts['충족']}건 · 미충족 ${report.counts['미충족']}건 · 확인 필요 ${report.counts['확인 필요']}건 · 해당 없음 ${report.counts['해당 없음']}건입니다. 아래 항목별 근거와 조치를 확인해 보세요.`,
+        card: {
+          kind: 'action_plan',
+          title: '나의 학사 건강진단 결과 (7개 항목)',
+          headline: `충족 ${report.counts['충족']} · 미충족 ${report.counts['미충족']} · 확인 필요 ${report.counts['확인 필요']} · 해당 없음 ${report.counts['해당 없음']}`,
+          actionItems: report.items.map((it) => ({
+            id: `hc-${it.id}`,
+            category: 'academic',
+            title: `[${it.status}] ${it.title} — ${it.summary}`,
+            detail: it.detail,
+          })),
+          assumptions: [report.caveat],
+        },
+        steps: [
+          {
+            stepId: 'decision-health-check',
+            toolId: 'getGraduationProgress',
+            label: '학사 건강진단 7항목 분석',
+            status: 'completed',
+            input: { courseCount: snap.courses.length, taskCount: snap.tasks.length },
+            evidenceIds: ['DKU-2-1-1-ARTICLE-47', 'DKU-2-1-2-ARTICLE-7', 'DKU-2-1-2-ARTICLE-7-3'],
+            latencyMs,
+          },
+        ],
+        suggestedQuestions: ['AI 학업 전략 비교해줘', '내 재수강 전략 추천해줘'],
+      });
+    }
+
+    // 2.56 DAN:IT Decision Engine — 2) AI 학업 전략 시뮬레이터
+    if (
+      /(?:학업\s*전략|수강\s*전략|전략\s*비교|학점\s*전략\s*(?:비교|시뮬|추천))/.test(trimmed) &&
+      !/재수강\s*전략/.test(trimmed)
+    ) {
+      const tStrat = performance.now();
+      const snap = await this.repo.loadSnapshot();
+      const maxCrMatch = trimmed.match(/(\d{2})\s*학점/);
+      const targetMatch = trimmed.match(/목표\s*(?:평점\s*)?(\d\.\d{1,2})/);
+      const stratReport = simulateAcademicStrategies({
+        courses: snap.courses,
+        profile: snap.profile,
+        maxSemesterCredits: maxCrMatch ? Number(maxCrMatch[1]) : 18,
+        customTargetGpa: targetMatch ? Number(targetMatch[1]) : undefined,
+      });
+      const latencyMs = Math.max(1, Math.round(performance.now() - tStrat));
+      const top = stratReport.strategies[0];
+      return this.buildPersonalAnswer({
+        query: trimmed,
+        scope,
+        goalLabel: 'DAN:IT AI 학업 전략 시뮬레이터',
+        coreAnswer: `전체 수강학점 상한 ${stratReport.maxSemesterCredits}학점(재수강 포함) 기준으로 ${stratReport.strategies.length}가지 전략을 비교했어요. 평점 최대화 전략 기준 예상 평점은 ${top.projectedGpa !== null ? top.projectedGpa.toFixed(2) : '산정 불가'}(취득 +${top.earnedCreditsGain}학점)입니다.`,
+        card: {
+          kind: 'action_plan',
+          title: `AI 학업 전략 비교 (${stratReport.maxSemesterCredits}학점 상한 · 원시 평점합계 기준)`,
+          headline: `현재 평점 ${stratReport.baseGpa !== null ? stratReport.baseGpa.toFixed(2) : '미산정'} · 취득 ${stratReport.baseEarnedCredits}학점`,
+          actionItems: stratReport.strategies.map((s) => ({
+            id: `strat-${s.id}`,
+            category: 'academic',
+            title: `${s.title} — 예상 평점 ${s.projectedGpa !== null ? s.projectedGpa.toFixed(2) : '-'}${s.deltaGpa !== null ? ` (${s.deltaGpa >= 0 ? '+' : ''}${s.deltaGpa.toFixed(2)})` : ''} · 취득 +${s.earnedCreditsGain}학점`,
+            detail: `${s.tagline} | 장점: ${s.pros[0]} | 유의: ${s.cons[0]}`,
+          })),
+          assumptions: stratReport.officialCaveats,
+        },
+        steps: [
+          {
+            stepId: 'decision-strategy-sim',
+            toolId: 'analyzeRetakeCandidates',
+            label: '0/1 Knapsack DP 학업 전략 비교',
+            status: 'completed',
+            input: { maxSemesterCredits: stratReport.maxSemesterCredits },
+            evidenceIds: ['DKU-2-1-2-ARTICLE-7', 'DKU-2-1-1-ARTICLE-47'],
+            latencyMs,
+          },
+        ],
+        suggestedQuestions: ['내 학사 건강진단 해줘', '졸업유예 고민 해결 플랜 짜줘'],
+      });
+    }
+
+    // 2.57 DAN:IT Decision Engine — 3) AI 학사행정 해결 플랜
+    const adminPlan = buildAcademicAdminPlan({
+      query: trimmed,
+      courses: (await this.repo.loadSnapshot()).courses,
+      profile: (await this.repo.loadSnapshot()).profile,
+    });
+    if (adminPlan) {
+      return this.buildPersonalAnswer({
+        query: trimmed,
+        scope,
+        goalLabel: adminPlan.title,
+        coreAnswer: `${adminPlan.situationAnalysis} 공식 학칙을 바탕으로 적용 조건, 해결책 비교, 준비 서류, 담당 부서 및 일정 등록 제안을 단계별로 정리했어요.`,
+        card: {
+          kind: 'action_plan',
+          title: adminPlan.title,
+          headline: `담당 부서: ${adminPlan.departmentContact}`,
+          actionItems: [
+            {
+              id: 'ap-cond',
+              category: 'academic',
+              title: '1. 공식 학칙 적용 조건',
+              detail: adminPlan.applicableConditions.join(' / '),
+            },
+            ...adminPlan.optionComparison.map((opt, idx) => ({
+              id: `ap-opt-${idx}`,
+              category: 'academic' as const,
+              title: `2-${idx + 1}. 선택지 비교 — ${opt.option}`,
+              detail: `장점: ${opt.benefit} | 유의: ${opt.risk}`,
+            })),
+            {
+              id: 'ap-docs',
+              category: 'academic',
+              title: '3. 준비 서류 및 확인 사항',
+              detail: adminPlan.requiredDocuments.join(', '),
+            },
+            {
+              id: 'ap-sched',
+              category: 'academic',
+              title: '4. 일정 등록 제안 (자동 저장 없음)',
+              detail: adminPlan.suggestedSchedulePrompt,
+            },
+          ],
+          assumptions: [
+            '사용자 확인 없이 개인 데이터를 변경하지 않습니다. 일정 등록을 원하시면 위 예시처럼 마감일을 입력해 주세요.',
+          ],
+        },
+        steps: [
+          {
+            stepId: 'decision-admin-plan',
+            toolId: 'getGraduationProgress',
+            label: '학사행정 해결 플랜 생성',
+            status: 'completed',
+            input: { topic: adminPlan.topic },
+            evidenceIds: adminPlan.regulationIds,
+            latencyMs: 1,
+          },
+        ],
+        suggestedQuestions: ['내 학사 건강진단 해줘', 'AI 학업 전략 비교해줘'],
+      });
     }
 
     // 2.6 P1 Deterministic Retake Strategy Optimizer (works with or without "내")

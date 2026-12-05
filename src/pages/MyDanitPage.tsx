@@ -31,6 +31,12 @@ import {
   type BulkImportedCourseRow,
 } from '../services/personal/bulkGradeImporter';
 import {
+  runAcademicHealthCheck,
+  simulateAcademicStrategies,
+  type HealthCheckStatus,
+} from '../services/personal/decisionEngine';
+import type { Article } from '../types/regulation';
+import {
   COURSE_CATEGORIES,
   GRADE_STATUS_LABELS,
   SEMESTER_TERMS,
@@ -65,9 +71,11 @@ interface MyDanitPageProps {
   onClearAll: () => Promise<void>;
   onRestoreBackup: (incoming: PersonalAcademicSnapshot, mode: 'merge' | 'replace') => Promise<void>;
   onGoToChatWithPrompt: (prompt: string) => void;
+  articleMap?: Map<string, Article>;
+  onOpenArticle?: (article: Article) => void;
 }
 
-type SubTab = 'grades' | 'timetable' | 'tasks' | 'backup';
+type SubTab = 'grades' | 'decision' | 'timetable' | 'tasks' | 'backup';
 
 const GRADES_LIST: LetterGrade[] = ['A+', 'A', 'B+', 'B', 'C+', 'C', 'D+', 'D', 'F', 'P', 'NP'];
 const DAYS: DayOfWeekKo[] = ['월', '화', '수', '목', '금', '토'];
@@ -105,8 +113,12 @@ export function MyDanitPage({
   onClearAll,
   onRestoreBackup,
   onGoToChatWithPrompt,
+  articleMap,
+  onOpenArticle,
 }: MyDanitPageProps) {
   const [tab, setTab] = useState<SubTab>('grades');
+  const [strategyMaxCredits, setStrategyMaxCredits] = useState(18);
+  const [strategyNewGrade, setStrategyNewGrade] = useState<Exclude<LetterGrade, 'P' | 'NP'>>('A');
 
   // Add course form state
   const [year, setYear] = useState(2026);
@@ -327,6 +339,7 @@ export function MyDanitPage({
         {(
           [
             ['grades', '성적 · 평점 대시보드'],
+            ['decision', '학사 진단 · 전략 AI'],
             ['timetable', `내 시간표 (${snapshot.timetable.length})`],
             ['tasks', `과제 · 시험 일정 (${snapshot.tasks.filter((t) => !t.completed).length})`],
             ['backup', '백업 · 복원 · 개인정보'],
@@ -948,6 +961,230 @@ export function MyDanitPage({
           </div>
         </div>
       )}
+
+      {/* ==================== TAB 1.5: DAN:IT DECISION ENGINE (HEALTH CHECK & STRATEGY) ==================== */}
+      {tab === 'decision' && (() => {
+        const healthReport = runAcademicHealthCheck({
+          courses: snapshot.courses,
+          profile: snapshot.profile,
+          tasks: snapshot.tasks,
+        });
+        const strategyReport = simulateAcademicStrategies({
+          courses: snapshot.courses,
+          profile: snapshot.profile,
+          maxSemesterCredits: strategyMaxCredits,
+          assumedNewGrade: strategyNewGrade,
+        });
+        const badgeStyle: Record<HealthCheckStatus, string> = {
+          충족: 'bg-emerald-100 text-emerald-800',
+          미충족: 'bg-rose-100 text-rose-800',
+          '확인 필요': 'bg-amber-100 text-amber-900',
+          '해당 없음': 'bg-slate-100 text-slate-600',
+        };
+        return (
+          <div className="space-y-6">
+            {/* 1. 나의 학사 건강진단 */}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[16px] font-extrabold text-[var(--primary)]">
+                    나의 학사 건강진단 (7개 공식 학칙 연동 항목)
+                  </h2>
+                  <p className="text-[12.5px] text-[var(--text-secondary)]">
+                    MY 단잇 개인 데이터와 단국대 공식 학칙을 결합해 상태를 점검합니다. 근거가 부족하면 임의로 확정하지 않습니다.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[11.5px] font-bold">
+                  {(['충족', '미충족', '확인 필요', '해당 없음'] as HealthCheckStatus[]).map((st) => (
+                    <span key={st} className={`rounded-full px-2.5 py-0.5 ${badgeStyle[st]}`}>
+                      {st} {healthReport.counts[st]}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                {healthReport.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-slate-100 bg-white p-3.5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13.5px] font-bold text-[var(--primary)]">
+                        {item.title}
+                      </span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${badgeStyle[item.status]}`}>
+                        {item.status}
+                      </span>
+                    </div>
+                    <p className="text-[13px] font-semibold text-[var(--text-primary)]">{item.summary}</p>
+                    <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">{item.detail}</p>
+                    {item.regulationIds.length > 0 && articleMap && onOpenArticle && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {item.regulationIds.map((rid) => {
+                          const art = articleMap.get(rid);
+                          if (!art) return null;
+                          return (
+                            <button
+                              key={rid}
+                              type="button"
+                              onClick={() => onOpenArticle(art)}
+                              className="rounded-md border border-[#dbeafe] bg-[var(--accent-tint)] px-2 py-0.5 text-[11px] font-semibold text-[var(--primary)] hover:bg-blue-100"
+                            >
+                              {art.regulation_name} {art.article_number} 보기
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11.5px] text-[#64748b]">※ {healthReport.caveat}</p>
+            </div>
+
+            {/* 2. AI 학업 전략 시뮬레이터 */}
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2 className="text-[16px] font-extrabold text-[var(--primary)]">
+                    AI 학업 전략 시뮬레이터 (0/1 Knapsack DP · 원시 평점합계)
+                  </h2>
+                  <p className="text-[12.5px] text-[var(--text-secondary)]">
+                    신규 수강과 재수강을 합친 전체 학기 수강학점 제약 하에서 목표별 전략을 비교합니다.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
+                  <label className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
+                    학기 상한
+                    <select
+                      value={strategyMaxCredits}
+                      onChange={(e) => setStrategyMaxCredits(Number(e.target.value))}
+                      className="rounded-lg border border-[var(--border)] bg-white px-2 py-1 font-bold text-[var(--primary)]"
+                    >
+                      {[12, 15, 18, 21].map((cr) => (
+                        <option key={cr} value={cr}>
+                          {cr}학점
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
+                    신규 예상
+                    <select
+                      value={strategyNewGrade}
+                      onChange={(e) =>
+                        setStrategyNewGrade(e.target.value as Exclude<LetterGrade, 'P' | 'NP'>)
+                      }
+                      className="rounded-lg border border-[var(--border)] bg-white px-2 py-1 font-bold text-[var(--primary)]"
+                    >
+                      {(['A+', 'A', 'B+', 'B', 'C+'] as const).map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              {/* Lightweight SVG Comparison Chart */}
+              <div className="overflow-x-auto rounded-xl border border-slate-100 bg-white p-3">
+                <svg viewBox="0 0 560 130" className="h-32 w-full min-w-[380px]">
+                  {strategyReport.strategies.map((s, idx) => {
+                    const y = 14 + idx * 23;
+                    const gpaVal = s.projectedGpa ?? 0;
+                    const barW = Math.round((gpaVal / 4.5) * 260);
+                    return (
+                      <g key={s.id}>
+                        <text x="4" y={y + 12} fill="#0B2D6B" fontSize="11" fontWeight="700">
+                          {s.title.replace(' 전략', '')}
+                        </text>
+                        <rect x="165" y={y + 2} width="260" height="12" rx="6" fill="#E6F0FF" />
+                        <rect
+                          x="165"
+                          y={y + 2}
+                          width={barW}
+                          height="12"
+                          rx="6"
+                          fill={idx === 0 ? '#0B2D6B' : '#2F6EF7'}
+                        />
+                        <text x="435" y={y + 12} fill="#172033" fontSize="11" fontWeight="700">
+                          {s.projectedGpa !== null ? s.projectedGpa.toFixed(2) : '-'} (+{s.earnedCreditsGain}학점)
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              </div>
+
+              {/* Strategy Cards */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                {strategyReport.strategies.map((s) => (
+                  <div
+                    key={s.id}
+                    className="rounded-xl border border-slate-200 bg-white p-4 space-y-2 text-[12.5px]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-[14px] font-extrabold text-[var(--primary)]">{s.title}</h3>
+                      <span className="rounded-full bg-[var(--accent-tint)] px-2.5 py-0.5 text-[11.5px] font-bold text-[var(--primary)]">
+                        총 {s.totalLoadCredits}학점
+                      </span>
+                    </div>
+                    <p className="font-semibold text-[var(--text-primary)]">{s.tagline}</p>
+                    <div className="grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2 text-center">
+                      <div>
+                        <div className="text-[10.5px] text-slate-500">예상 평점</div>
+                        <div className="font-extrabold text-[var(--primary)]">
+                          {s.projectedGpa !== null ? s.projectedGpa.toFixed(2) : '-'}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10.5px] text-slate-500">취득 증가</div>
+                        <div className="font-extrabold text-emerald-700">+{s.earnedCreditsGain}학점</div>
+                      </div>
+                      <div>
+                        <div className="text-[10.5px] text-slate-500">남은 졸업목표</div>
+                        <div className="font-extrabold text-slate-800">
+                          {s.remainingGradCredits !== null ? `${s.remainingGradCredits}학점` : '미설정'}
+                        </div>
+                      </div>
+                    </div>
+                    <ul className="space-y-0.5 text-[11.5px] text-slate-600">
+                      <li>• 장점: {s.pros[0]}</li>
+                      <li>• 유의: {s.cons[0]}</li>
+                    </ul>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onGoToChatWithPrompt('학사경고 예방 해결 플랜 짜줘')}
+                  className="rounded-xl border border-[var(--border)] bg-white px-3 py-1.5 text-[12px] font-semibold text-[var(--primary)] hover:bg-[var(--accent-tint)]"
+                >
+                  학사경고 해결 플랜 질문 →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onGoToChatWithPrompt('졸업유예랑 재수강 고민 해결 플랜 짜줘')}
+                  className="rounded-xl border border-[var(--border)] bg-white px-3 py-1.5 text-[12px] font-semibold text-[var(--primary)] hover:bg-[var(--accent-tint)]"
+                >
+                  졸업유예 해결 플랜 질문 →
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onGoToChatWithPrompt('휴학하고 복학할 때 해결 플랜 정리해줘')}
+                  className="rounded-xl border border-[var(--border)] bg-white px-3 py-1.5 text-[12px] font-semibold text-[var(--primary)] hover:bg-[var(--accent-tint)]"
+                >
+                  휴학·복학 해결 플랜 질문 →
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ==================== TAB 2: PERSONAL TIMETABLE (P1) ==================== */}
       {tab === 'timetable' && (

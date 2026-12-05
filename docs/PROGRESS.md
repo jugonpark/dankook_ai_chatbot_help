@@ -240,3 +240,14 @@
   - `retakeStrategy.ts`: 12개 제한 제거 → 전체 후보 0/1 Knapsack DP + 원시 평점합계 + F/0학점/15+ 후보 경계조건 처리.
   - `usePersonalAcademic.ts`: `PersonalAgentController` 동적 `import()` 지연 로딩.
 - **검증 결과**: `tests/releaseAuditFix.test.ts` (6개 감사 회귀 테스트) 추가 → Pytest **3/3 PASSED**, Vitest **12개 파일 / 47/47 PASSED**, `tsc -b && vite build` **PASS**. 상세 내용은 `docs/RELEASE_AUDIT_FIX_REPORT.md` 기록.
+
+---
+
+### STEP 1 실배포 검증 & STEP 2 DAN:IT Decision Engine (최종 완료)
+- **STEP 1 실배포 성공 확인**: GitHub Actions Run `47369734638` (`89b7bf5`) **SUCCESS**, 공개 URL `https://jugonpark.github.io/dankook_ai_chatbot_help/` **HTTP 200** 확인.
+- **STEP 2 DAN:IT Decision Engine (`src/services/personal/decisionEngine.ts`)**:
+  - **나의 학사 건강진단**: 7개 공식 학칙 연동 항목(`충족`/`미충족`/`확인 필요`/`해당 없음`), 클릭 가능한 공식 조항 버튼, 근거 부족 시 판단 보류.
+  - **AI 학업 전략 시뮬레이터**: 0/1 Knapsack DP + 원시 평점합계 + 전체 학기 수강학점(신규+재수강) 제약 하 4~5개 전략 비교 + SVG 막대 차트.
+  - **AI 학사행정 해결 플랜**: 상황 분석 → 학칙 근거 → 조건 → 선택지 비교 → 서류 → 담당 부서 → 일정 등록 제안 (자동 DB 변경 없음).
+  - **챗봇 & MY 단잇 통합**: 지연 로딩(`personalAgent`, `MyDanitPage`) 유지하여 초기 메인 번들 경량화 보존.
+- **검증 결과**: `tests/decisionEngine.test.ts` 추가 → Pytest **3/3 PASSED**, Vitest **13개 파일 / 50/50 PASSED** (총 53개 자동화 테스트), `tsc -b && vite build` **PASS**. 상세 내용은 `docs/DECISION_ENGINE_REPORT.md` 기록.
