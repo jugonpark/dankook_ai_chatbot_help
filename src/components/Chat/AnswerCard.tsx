@@ -138,6 +138,7 @@ export function AnswerCard({
   onCancelPersonalMutation,
 }: AnswerCardProps) {
   const [showOriginal, setShowOriginal] = useState(false);
+  const [showTable, setShowTable] = useState(false);
   const [copied, setCopied] = useState(false);
   const [mutationHandled, setMutationHandled] = useState<'idle' | 'submitting' | 'confirmed' | 'cancelled' | 'error'>('idle');
 
@@ -708,31 +709,47 @@ export function AnswerCard({
         </div>
       )}
 
-      {/* 3. Inline Table (Only when the official article has tabular rules) */}
+      {/* 3. Collapsible Regulation Table (Collapsed by default so chat stays concise & readable) */}
       {answer.tables.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-[#e2e8f0] bg-white">
-          <table className="w-full border-collapse text-left text-[13px]">
-            <thead className="bg-[#f5f7fa] text-[#172033]">
-              <tr>
-                {answer.tables[0].headers.map((h, i) => (
-                  <th key={i} className="border-b border-[#e2e8f0] px-3 py-2 font-semibold">
-                    {h || '-'}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {answer.tables[0].rows.slice(0, 8).map((row, ri) => (
-                <tr key={ri} className="border-b border-slate-100 last:border-0">
-                  {row.map((cell, ci) => (
-                    <td key={ci} className="px-3 py-2 text-[#475569]">
-                      {cell}
-                    </td>
+        <div className="rounded-xl border border-[#e2e8f0] bg-white">
+          <button
+            type="button"
+            onClick={() => setShowTable((v) => !v)}
+            className="flex w-full items-center justify-between px-4 py-2.5 text-[13px] font-semibold text-[#102e60] hover:bg-[#f8fafc]"
+          >
+            <span>
+              {showTable
+                ? '세부 기준 표 접기'
+                : `세부 기준 표 펼치기 (${answer.tables[0].rows.length}개 항목)`}
+            </span>
+            {showTable ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </button>
+          {showTable && (
+            <div className="overflow-x-auto border-t border-[#e2e8f0]">
+              <table className="w-full border-collapse text-left text-[13px]">
+                <thead className="bg-[#f5f7fa] text-[#172033]">
+                  <tr>
+                    {answer.tables[0].headers.map((h, i) => (
+                      <th key={i} className="border-b border-[#e2e8f0] px-3 py-2 font-semibold">
+                        {h || '-'}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {answer.tables[0].rows.slice(0, 8).map((row, ri) => (
+                    <tr key={ri} className="border-b border-slate-100 last:border-0">
+                      {row.map((cell, ci) => (
+                        <td key={ci} className="px-3 py-2 text-[#475569]">
+                          {cell}
+                        </td>
+                      ))}
+                    </tr>
                   ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 

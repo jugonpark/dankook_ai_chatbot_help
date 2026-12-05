@@ -6,6 +6,7 @@ import { fuseHybridResults } from '../src/services/hybridSearch';
 import { LexicalSearchEngine } from '../src/services/lexicalSearch';
 import { LifeSearchEngine } from '../src/services/lifeSearch';
 import { buildStructuredResponse } from '../src/services/responseBuilder';
+import { rerankCandidates } from '../src/services/retrieval/reranker';
 import type { LifeItem } from '../src/types/life';
 import type { Article, AudienceScope, TableRecord } from '../src/types/regulation';
 
@@ -289,5 +290,45 @@ describe('Phase 4 Multi-Turn Conversation Engine (30 scenarios)', () => {
     expect(t2.conversationMeta?.topic).toBe('excused_absence');
     expect(t2.conversationMeta?.wasRewritten).toBe(false);
     expect(t2.primaryArticle?.id).toBe('DKU-2-1-2-ARTICLE-12-2');
+  });
+
+  it('accurately ranks Art.33 (시험자격·평가) #1 for attendance F-grade query and key welcome prompts', async () => {
+    const engine = new ConversationEngine(articleMap);
+
+    const cases: Array<{ query: string; scope: 'undergraduate' | 'graduate'; expectedId: string }> = [
+      { query: '몇 번 결석하면 F를 받나요?', scope: 'undergraduate', expectedId: 'DKU-2-1-1-ARTICLE-33' },
+      { query: '아파서 결석했는데 공결은 며칠 안에 신청해야 하나요?', scope: 'undergraduate', expectedId: 'DKU-2-1-2-ARTICLE-12-2' },
+      { query: '한 학기에 최대 몇 학점까지 수강할 수 있나요?', scope: 'undergraduate', expectedId: 'DKU-2-1-2-ARTICLE-4' },
+      { query: 'C+ 과목도 재수강할 수 있나요?', scope: 'undergraduate', expectedId: 'DKU-2-1-2-ARTICLE-7' },
+      { query: '졸업을 미루려면 어떻게 해야 하나요?', scope: 'undergraduate', expectedId: 'DKU-2-1-2-ARTICLE-53-2' },
+      { query: '대학원생은 몇 학기까지 휴학할 수 있나요?', scope: 'graduate', expectedId: 'DKU-2-1-3-ARTICLE-17' },
+    ];
+
+    async function delegateRetrieveWithRerank(query: string, scope: AudienceScope) {
+      const t0 = performance.now();
+      const lexHits = lexicalEngine.search(query, scope, 20);
+      const fused = fuseHybridResults(lexHits, [], { topK: 15 });
+      const reranked = rerankCandidates(fused, articleMap, { query, scope, topK: 8 });
+      const ans = buildStructuredResponse({
+        query,
+        scope,
+        mode: 'hybrid',
+        hits: reranked,
+        latencyMs: Math.max(1, Math.round(performance.now() - t0)),
+        articleMap,
+        tableMap,
+      });
+      ans.lifeItems = lifeEngine.search(query, null, { topK: 4 });
+      return ans;
+    }
+
+    for (let i = 0; i < cases.length; i++) {
+      const c = cases[i];
+      const res = await engine.processTurn(
+        { conversationId: `welcome-check-${i}`, query: c.query, scope: c.scope },
+        delegateRetrieveWithRerank
+      );
+      expect(res.primaryArticle?.id).toBe(c.expectedId);
+    }
   });
 });

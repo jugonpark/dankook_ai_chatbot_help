@@ -47,11 +47,13 @@ const EXCEPTION_ENTITY_PATTERNS: Array<[RegExp, RegExp]> = [
   [/온라인|원격/, /원격|온라인|출결/],
 ];
 
+const SINGLE_CHAR_KEEP = new Set(['f', 'p', 'a', 'b', 'c', 'd']);
+
 function extractContentTokens(query: string): string[] {
   const raw = tokenize(query);
   const unique = new Set<string>();
   for (const t of raw) {
-    if (t.length >= 2 && !STOP_TOKENS.has(t)) {
+    if ((t.length >= 2 || SINGLE_CHAR_KEEP.has(t)) && !STOP_TOKENS.has(t)) {
       unique.add(t);
     }
   }
@@ -146,10 +148,34 @@ export function rerankCandidates(
       }
     }
 
-    // 7. Intent & scope adjustments
+    // 7. Intent, qualifier-title mismatch & scope adjustments
     let intentBonus = 0;
     if (ctx.intent === 'exception' && article.exceptions.length > 0) intentBonus += 0.04;
     if (ctx.intent === 'quantity' && article.conditions.length > 0) intentBonus += 0.03;
+
+    // Prevent specialized-qualifier titles (e.g. "유고결석자") from overriding base articles (e.g. "시험자격·평가")
+    // purely via substring overlap ("결석") when the user did not ask about that qualifier.
+    let titleMismatchPenalty = 0;
+    if (
+      ctx.activeTopic === 'attendance' &&
+      /유고결석|출석인정/.test(titleCompact) &&
+      !/유고|공결|출석\s*인정|병결|아파|병원|진단서|영수증/.test(ctx.query)
+    ) {
+      titleMismatchPenalty = -0.22;
+    } else if (
+      ctx.activeTopic === 'graduation' &&
+      /유예|조기/.test(titleCompact) &&
+      !/유예|미루|연기|조기|조졸|빨리/.test(ctx.query)
+    ) {
+      titleMismatchPenalty = -0.18;
+    } else if (
+      ctx.activeTopic === 'retake' &&
+      /학기재수강/.test(titleCompact) &&
+      !/학기\s*재수강|통째로/.test(ctx.query)
+    ) {
+      titleMismatchPenalty = -0.18;
+    }
+
     const audiencePenalty =
       ctx.scope !== 'all' && article.audience !== ctx.scope ? -0.35 : 0;
 
@@ -163,6 +189,7 @@ export function rerankCandidates(
       0.12 * exceptionSignal +
       0.08 * topicSignal +
       intentBonus +
+      titleMismatchPenalty +
       audiencePenalty;
 
     // Protect exact article-number / regulation-code hits from ever being demoted
