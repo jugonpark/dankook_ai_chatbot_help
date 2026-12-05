@@ -621,6 +621,11 @@ export function AnswerCard({
             이전 대화 맥락 반영 검색: <span className="font-medium text-[#102e60]">“{conv.rewrittenQuery}”</span>
           </p>
         )}
+        {answer.localLLMMeta?.fallbackTriggered && answer.localLLMMeta.fallbackReason && (
+          <p className="text-[12px] text-amber-800">
+            ⓘ {answer.localLLMMeta.fallbackReason}
+          </p>
+        )}
       </div>
 
       {/* Comparison Table (when policyAction === COMPARE_SYSTEMS) */}

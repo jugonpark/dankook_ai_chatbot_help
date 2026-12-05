@@ -151,8 +151,25 @@ export function useLocalLLM() {
       allArticleIds: Set<string>,
       recentUserQueries: string[] = []
     ) => {
-      if (aiMode === 'fast' || progress.status !== 'ready') {
+      if (aiMode === 'fast') {
         return phase4Answer;
+      }
+      if (progress.status !== 'ready') {
+        return {
+          ...phase4Answer,
+          localLLMMeta: {
+            usedLocalLLM: false,
+            modelId: progress.activeModelId,
+            mode: aiMode,
+            routingReason: progress.message || '로컬 AI 모델 준비 중',
+            validationPassed: true,
+            fallbackTriggered: true,
+            fallbackReason:
+              progress.status === 'downloading' || progress.status === 'initializing'
+                ? `로컬 AI 모델 준비 중(${progress.progress}%)이어서 공식 근거 기반 빠른 답변을 먼저 표시했어요.`
+                : '로컬 AI 모델이 아직 준비되지 않아 공식 근거 기반 빠른 답변을 표시했어요.',
+          },
+        };
       }
       setProgress((prev) => ({ ...prev, status: 'generating', message: '답변 생성 중…' }));
       try {

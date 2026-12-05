@@ -266,4 +266,28 @@ describe('Phase 4 Multi-Turn Conversation Engine (30 scenarios)', () => {
     expect(freshA?.activeTopic).toBeNull();
     expect(freshA?.turnCount).toBe(0);
   });
+
+  it('switches cleanly from graduation to colloquial excused absence without context contamination', async () => {
+    const engine = new ConversationEngine(articleMap);
+
+    // Turn 1: Graduation requirements
+    const t1 = await engine.processTurn(
+      { conversationId: 'colloquial-shift', query: '학부 졸업요건 알려줘', scope: 'undergraduate' },
+      delegateRetrieve
+    );
+    expect(t1.conversationMeta?.topic).toBe('graduation');
+
+    // Turn 2: Colloquial illness absence with receipt (must NOT inherit graduation!)
+    const t2 = await engine.processTurn(
+      {
+        conversationId: 'colloquial-shift',
+        query: '어제 아파서 빠졌는데 영수증만 있어. 어디서 언제까지 신청해?',
+        scope: 'undergraduate',
+      },
+      delegateRetrieve
+    );
+    expect(t2.conversationMeta?.topic).toBe('excused_absence');
+    expect(t2.conversationMeta?.wasRewritten).toBe(false);
+    expect(t2.primaryArticle?.id).toBe('DKU-2-1-2-ARTICLE-12-2');
+  });
 });

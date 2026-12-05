@@ -31,7 +31,11 @@ const TOPIC_PATTERNS: Array<{ topic: ConversationTopic; pattern: RegExp }> = [
   { topic: 'graduation_deferral', pattern: /졸업\s*유예|학사학위취득\s*유예|졸업[을를]?\s*(?:미루|연기)/ },
   { topic: 'early_graduation', pattern: /조기\s*졸업|조졸|빨리\s*졸업/ },
   { topic: 'graduation', pattern: /졸업\s*요건|졸업\s*학점|졸업하려면|졸업\s*기준|졸업\s*자가진단|수료\s*학점|석사.*(?:몇\s*학점|이수|취득)|박사.*(?:몇\s*학점|이수|취득)|통합과정.*(?:몇\s*학점|이수|취득)/ },
-  { topic: 'excused_absence', pattern: /유고\s*결석|공결|출석\s*인정|병결/ },
+  {
+    topic: 'excused_absence',
+    pattern:
+      /유고\s*결석|공결|출석\s*인정|병결|(?:아파서|아프|병원|진료|진단서|소견서|영수증).*(?:빠졌|빠지|결석|못\s*갔)|(?:빠졌|빠지|결석).*(?:아파|병원|진료|진단서|소견서|영수증)/,
+  },
   { topic: 'attendance', pattern: /결석|출석|수업\s*빠지|과락|f\s*받/i },
   { topic: 'probation_expulsion', pattern: /학사\s*경고|학고|제적|잘리|짤리|퇴학/ },
   { topic: 'return_to_school', pattern: /복학/ },
