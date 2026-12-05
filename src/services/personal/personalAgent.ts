@@ -14,9 +14,11 @@ import { normalizeCourseKey, PersonalAcademicRepository } from './personalDb';
 import { buildGroundedExamStudyPlan, computeDeterministicRetakeStrategy } from './retakeStrategy';
 import {
   buildAcademicAdminPlan,
+  OFFICIAL_GENERAL_SEMESTER_CREDIT_LIMIT,
   runAcademicHealthCheck,
   simulateAcademicStrategies,
 } from './decisionEngine';
+import { evaluateAllVerifiedNotices } from './noticeEngine';
 
 const CONFIRM_RE = /^(?:확인|저장|저장해|저장해줘|등록해|등록해줘|응|네|예|오케이|ok)[!?.~\s]*$/i;
 const CANCEL_RE = /^(?:취소|취소해|취소해줘|안\s*할래|그만|아니|아니요)[!?.~\s]*$/;
@@ -1091,6 +1093,57 @@ export class PersonalAgentController {
       }
     }
 
+    // 2.54 DAN:IT Notice-to-Action MVP (2 verified EEE notices)
+    if (/공학\s*인증\s*포기|영어\s*교과\s*면제|내게\s*해당하는\s*공지|학과\s*공지\s*(?:확인|판정|보여)/.test(trimmed)) {
+      const tNotice = performance.now();
+      const snap = await this.repo.loadSnapshot();
+      const evaluated = evaluateAllVerifiedNotices(snap.profile, snap.noticeStates ?? {}, now);
+      const filtered = /공학\s*인증/.test(trimmed)
+        ? evaluated.filter((e) => e.notice.id === 'notice-eee-abeek-waiver')
+        : /영어\s*교과\s*면제/.test(trimmed)
+          ? evaluated.filter((e) => e.notice.id === 'notice-eee-english-exemption')
+          : evaluated;
+      const latencyMs = Math.max(1, Math.round(performance.now() - tNotice));
+      const lead = filtered[0];
+      return this.buildPersonalAnswer({
+        query: trimmed,
+        scope,
+        goalLabel: 'Notice-to-Action (검수된 전자전기공학과 공지 판정)',
+        coreAnswer: lead
+          ? `[${lead.status}] ${lead.notice.shortTitle}: ${lead.headline}. 지금 할 행동: ${lead.nextAction}`
+          : '현재 검수된 전자전기공학과 공지 2건을 기준으로 확인해 드립니다.',
+        card: {
+          kind: 'action_plan',
+          title: '내게 해당하는 공식 학과 공지 (전자전기공학과 검수 2건 MVP)',
+          headline: `검수 기준일 2026-12-05 · 학교 전체 공지 자동 수집이 아닌 직접 검수 공지 기반`,
+          actionItems: filtered.map((ev) => ({
+            id: `notice-${ev.notice.id}`,
+            category: 'academic',
+            title: `[${ev.status}] ${ev.notice.shortTitle} (${ev.dDayLabel} · 마감 ${ev.notice.deadlineIso})`,
+            detail: `${ev.nextAction} | 근거: ${ev.reason} | 제출/신청: ${ev.notice.submissionPath}`,
+          })),
+          assumptions: [
+            '사용자가 입력하지 않은 학과·학번·졸업예정·영어성적 정보는 임의로 가정하지 않습니다.',
+            '영어교과 면제 승인 시 Pass(P)로만 인정되며 일반 취득학점은 부여되지 않습니다.',
+          ],
+        },
+        steps: [
+          {
+            stepId: 'notice-to-action',
+            toolId: 'getGraduationProgress',
+            label: '검수 공지 개인화 판정',
+            status: 'completed',
+            input: { noticeCount: filtered.length },
+            evidenceIds: [],
+            latencyMs,
+          },
+        ],
+        suggestedQuestions: filtered
+          .filter((e) => e.canRegisterDeadline)
+          .map((e) => `${e.notice.deadlineIso} ${e.notice.shortTitle} 마감 개인 일정 등록해줘`),
+      });
+    }
+
     // 2.55 DAN:IT Decision Engine — 1) 나의 학사 건강진단
     if (/(?:학사\s*건강\s*진단|학사\s*진단|내\s*학사\s*상태\s*(?:진단|점검))/.test(trimmed)) {
       const tDiag = performance.now();
@@ -1146,7 +1199,7 @@ export class PersonalAgentController {
       const stratReport = simulateAcademicStrategies({
         courses: snap.courses,
         profile: snap.profile,
-        maxSemesterCredits: maxCrMatch ? Number(maxCrMatch[1]) : 18,
+        maxSemesterCredits: maxCrMatch ? Number(maxCrMatch[1]) : OFFICIAL_GENERAL_SEMESTER_CREDIT_LIMIT,
         customTargetGpa: targetMatch ? Number(targetMatch[1]) : undefined,
       });
       const latencyMs = Math.max(1, Math.round(performance.now() - tStrat));
@@ -1155,10 +1208,10 @@ export class PersonalAgentController {
         query: trimmed,
         scope,
         goalLabel: 'DAN:IT AI 학업 전략 시뮬레이터',
-        coreAnswer: `전체 수강학점 상한 ${stratReport.maxSemesterCredits}학점(재수강 포함) 기준으로 ${stratReport.strategies.length}가지 전략을 비교했어요. 평점 최대화 전략 기준 예상 평점은 ${top.projectedGpa !== null ? top.projectedGpa.toFixed(2) : '산정 불가'}(취득 +${top.earnedCreditsGain}학점)입니다.`,
+        coreAnswer: `사용자 설정 수강학점 상한 ${stratReport.userMaxSemesterCredits}학점(학칙 시행세칙 제4조 일반 19학점 기준과 구분)으로 ${stratReport.strategies.length}가지 전략을 비교했어요. 평점 최대화 전략 기준 예상 평점은 ${top.projectedGpa !== null ? top.projectedGpa.toFixed(2) : '산정 불가'}(취득 +${top.earnedCreditsGain}학점)입니다.`,
         card: {
           kind: 'action_plan',
-          title: `AI 학업 전략 비교 (${stratReport.maxSemesterCredits}학점 상한 · 원시 평점합계 기준)`,
+          title: `AI 학업 전략 비교 (상한 ${stratReport.userMaxSemesterCredits}학점 · 원시 평점합계 기준)`,
           headline: `현재 평점 ${stratReport.baseGpa !== null ? stratReport.baseGpa.toFixed(2) : '미산정'} · 취득 ${stratReport.baseEarnedCredits}학점`,
           actionItems: stratReport.strategies.map((s) => ({
             id: `strat-${s.id}`,
@@ -1174,7 +1227,7 @@ export class PersonalAgentController {
             toolId: 'analyzeRetakeCandidates',
             label: '0/1 Knapsack DP 학업 전략 비교',
             status: 'completed',
-            input: { maxSemesterCredits: stratReport.maxSemesterCredits },
+            input: { maxSemesterCredits: stratReport.userMaxSemesterCredits },
             evidenceIds: ['DKU-2-1-2-ARTICLE-7', 'DKU-2-1-1-ARTICLE-47'],
             latencyMs,
           },
@@ -1194,7 +1247,7 @@ export class PersonalAgentController {
         query: trimmed,
         scope,
         goalLabel: adminPlan.title,
-        coreAnswer: `${adminPlan.situationAnalysis} 공식 학칙을 바탕으로 적용 조건, 해결책 비교, 준비 서류, 담당 부서 및 일정 등록 제안을 단계별로 정리했어요.`,
+        coreAnswer: `${adminPlan.conclusion} (${adminPlan.situationAnalysis})`,
         card: {
           kind: 'action_plan',
           title: adminPlan.title,

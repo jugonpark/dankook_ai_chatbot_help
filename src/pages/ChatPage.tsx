@@ -7,8 +7,10 @@ import {
   Calculator,
   CalendarCheck,
   Clock,
+  ExternalLink,
   Gift,
   GraduationCap,
+  Sparkles,
 } from 'lucide-react';
 import { BrandMark, DanitWordmark } from '../components/Brand/BrandMark';
 import { AnswerCard } from '../components/Chat/AnswerCard';
@@ -19,8 +21,15 @@ import {
   getNextClassToday,
   type PersonalAcademicSummary,
 } from '../services/personal/academicMetrics';
+import {
+  evaluateAllVerifiedNotices,
+  type NoticeActionStatus,
+} from '../services/personal/noticeEngine';
 import type { LifeItem, UserProfile, UserRole } from '../types/life';
-import type { PersonalAcademicSnapshot } from '../types/personal';
+import type {
+  NoticeSubmissionState,
+  PersonalAcademicSnapshot,
+} from '../types/personal';
 import type {
   Article,
   AudienceScope,
@@ -40,6 +49,10 @@ interface ChatPageProps {
   favoriteIds: string[];
   personalSnapshot?: PersonalAcademicSnapshot;
   personalSummary?: PersonalAcademicSummary;
+  isDemoMode?: boolean;
+  onEnterDemoMode?: () => void;
+  onExitDemoMode?: () => void;
+  onSetNoticeState?: (noticeId: string, state: NoticeSubmissionState) => void;
   onToggleFavorite: (id: string) => void;
   onChangeScope: (scope: AudienceScope) => void;
   onSend: (query: string, overrideScope?: AudienceScope) => void;
@@ -116,6 +129,10 @@ export function ChatPage({
   favoriteIds,
   personalSnapshot,
   personalSummary,
+  isDemoMode = false,
+  onEnterDemoMode,
+  onExitDemoMode,
+  onSetNoticeState,
   onToggleFavorite,
   onChangeScope,
   onSend,
@@ -240,113 +257,278 @@ export function ChatPage({
             </p>
           </div>
 
-          {/* Today's DAN:IT Compact Personalized Panel (ONLY when user has saved personal data) */}
-          {hasPersonalData && personalSnapshot && personalSummary && (
-            <div className="rounded-2xl border border-[#dbeafe] bg-white p-4 shadow-2xs space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-[var(--primary)] px-2.5 py-0.5 text-[11px] font-bold text-white">
-                    오늘의 단잇
-                  </span>
-                  <span className="text-[12.5px] font-semibold text-[var(--text-secondary)]">
-                    {todayKo}요일 · 로컬 개인 데이터 기반
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {personalSummary.retakeCandidates.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onSend('내 재수강 전략 추천해줘')}
-                      className="rounded-lg bg-[var(--accent-tint)] px-2.5 py-1 text-[12px] font-semibold text-[var(--primary)] hover:bg-blue-100"
-                    >
-                      재수강 전략 분석
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onNavigateTab('mydanit')}
-                    className="text-[12px] font-semibold text-[var(--accent)] hover:underline"
-                  >
-                    MY 단잇 열기 →
-                  </button>
-                </div>
-              </div>
-
-              <div className="grid gap-2.5 sm:grid-cols-3 text-[12.5px]">
-                {/* Today's Classes */}
-                <div className="rounded-xl bg-[var(--surface-elevated)] p-3">
-                  <div className="flex items-center gap-1 font-bold text-[var(--primary)]">
-                    <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    오늘 수업 ({todayClasses.length})
-                  </div>
-                  {nextClass ? (
-                    <p className="mt-1 text-[var(--text-primary)]">
-                      다음: <strong>{nextClass.courseName}</strong> ({nextClass.startTime}
-                      {nextClass.room ? `, ${nextClass.room}` : ''})
-                    </p>
-                  ) : todayClasses.length > 0 ? (
-                    <p className="mt-1 text-[var(--text-secondary)]">오늘 남은 수업이 없어요.</p>
-                  ) : (
-                    <p className="mt-1 text-[var(--text-secondary)]">오늘 등록된 수업 없음</p>
-                  )}
-                </div>
-
-                {/* Personal Tasks / Exams */}
-                <div className="rounded-xl bg-[var(--surface-elevated)] p-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[var(--primary)]">다가오는 할 일</span>
-                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
-                      개인 일정
-                    </span>
-                  </div>
-                  {openTasks.length > 0 ? (
-                    <ul className="mt-1 space-y-0.5 text-[var(--text-primary)]">
-                      {openTasks.map((t) => (
-                        <li key={t.id} className="truncate">
-                          <span className="font-bold text-[var(--accent)]">{calcDDay(t.dueDate)}</span>{' '}
-                          {t.title}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="mt-1 text-[var(--text-secondary)]">미완료 개인 일정 없음</p>
-                  )}
-                </div>
-
-                {/* GPA / Graduation Progress */}
-                <div className="rounded-xl bg-[var(--surface-elevated)] p-3">
-                  <div className="font-bold text-[var(--primary)]">학점 · 졸업 진행</div>
-                  <p className="mt-1 text-[var(--text-primary)]">
-                    평점{' '}
-                    <strong>
-                      {personalSummary.cumulativeGpa !== null
-                        ? personalSummary.cumulativeGpa.toFixed(2)
-                        : '-'}
-                    </strong>{' '}
-                    · 취득 <strong>{personalSummary.earnedCredits}학점</strong>
-                  </p>
-                  {personalSummary.graduationProgress.percent !== null && (
-                    <p className="text-[11.5px] text-emerald-700">
-                      사용자 목표 대비 {personalSummary.graduationProgress.percent}% 달성
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {officialEvents.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-[12px] text-[var(--text-secondary)]">
-                  <span className="rounded bg-[var(--accent-tint)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--primary)]">
-                    공식 일정
-                  </span>
-                  {officialEvents.map((ev) => (
-                    <span key={ev.id} className="truncate">
-                      {ev.title}
-                    </span>
-                  ))}
-                </div>
+          {/* First-Time Entry Choices (When no personal data & not in Demo Mode) */}
+          {!hasPersonalData && !isDemoMode && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('mydanit')}
+                className="min-h-[40px] rounded-xl bg-[var(--primary)] px-4 py-2 text-[13px] font-bold text-white transition hover:bg-[var(--primary-hover)]"
+              >
+                내 대학생활 관리하기
+              </button>
+              {onEnterDemoMode && (
+                <button
+                  type="button"
+                  onClick={onEnterDemoMode}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#2F6EF7] bg-[var(--accent-tint)] px-4 py-2 text-[13px] font-bold text-[var(--primary)] transition hover:bg-blue-100"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[#2F6EF7]" />
+                  단잇 체험하기 (가상 학생 시연)
+                </button>
               )}
+              <button
+                type="button"
+                onClick={() => onSend(ROLE_PROMPTS[profile.role][0].query)}
+                className="min-h-[40px] rounded-xl border border-[var(--border)] bg-white px-4 py-2 text-[13px] font-semibold text-[var(--text-primary)] transition hover:bg-slate-50"
+              >
+                그냥 질문하기
+              </button>
             </div>
           )}
+
+          {/* Action-First Personalized Hub (Today's DAN:IT + Notice-to-Action MVP) */}
+          {(hasPersonalData || isDemoMode) && personalSnapshot && personalSummary && (() => {
+            const evaluatedNotices = evaluateAllVerifiedNotices(
+              personalSnapshot.profile,
+              personalSnapshot.noticeStates ?? {},
+              now
+            );
+            const noticeBadgeClass: Record<NoticeActionStatus, string> = {
+              '해야 할 일': 'bg-rose-100 text-rose-800',
+              '확인 필요': 'bg-amber-100 text-amber-900',
+              '선택 신청': 'bg-blue-100 text-blue-800',
+              완료: 'bg-emerald-100 text-emerald-800',
+              '해당 없음': 'bg-slate-100 text-slate-600',
+              마감: 'bg-slate-200 text-slate-700',
+            };
+            return (
+              <div className="space-y-3">
+                {isDemoMode && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-[12px] text-amber-950">
+                    <span>
+                      <strong>단잇 체험 모드</strong> (가상 학생: 전자전기공학과 22학번 · 2027.02 졸업예정) — 실제 내 데이터와 완전히 분리됩니다.
+                    </span>
+                    {onExitDemoMode && (
+                      <button
+                        type="button"
+                        onClick={onExitDemoMode}
+                        className="rounded-lg bg-amber-200 px-2.5 py-1 font-bold text-amber-950 hover:bg-amber-300"
+                      >
+                        체험 모드 종료
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Notice-to-Action MVP Card */}
+                <div className="rounded-2xl border border-[#bfdbfe] bg-white p-4 shadow-2xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[#2F6EF7] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                        내게 해당하는 공지
+                      </span>
+                      <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
+                        전자전기공학과 검수 공지 2건 시범 적용 (전체 자동수집 아님)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigateTab('mydanit')}
+                      className="text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                    >
+                      내 학적 프로필 수정 →
+                    </button>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {evaluatedNotices.map((ev) => (
+                      <div
+                        key={ev.notice.id}
+                        className="flex flex-col justify-between rounded-xl border border-slate-100 bg-[var(--surface-elevated)] p-3 text-[12.5px] space-y-2"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-[var(--primary)]">
+                              {ev.notice.shortTitle}
+                            </span>
+                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${noticeBadgeClass[ev.status]}`}>
+                              {ev.status}
+                            </span>
+                          </div>
+                          <p className="text-[12px] font-semibold text-[var(--text-primary)]">
+                            {ev.headline}
+                          </p>
+                          <p className="text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                            → {ev.nextAction}
+                          </p>
+                        </div>
+
+                        <div className="space-y-1.5 border-t border-slate-200/70 pt-2">
+                          {ev.notice.supportsSubmissionToggle && onSetNoticeState && (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {(
+                                [
+                                  ['submitted', '이미 냄'],
+                                  ['not_submitted', '안 냄'],
+                                  ['unknown', '기억 안 남'],
+                                ] as Array<[NoticeSubmissionState, string]>
+                              ).map(([st, label]) => (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  onClick={() => onSetNoticeState(ev.notice.id, st)}
+                                  className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition ${
+                                    ev.submissionState === st
+                                      ? 'bg-[var(--primary)] text-white'
+                                      : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <a
+                              href={ev.notice.sourceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-[#2F6EF7] hover:underline"
+                            >
+                              공식 공지 원문 ({ev.dDayLabel})
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                            {ev.canRegisterDeadline && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSend(
+                                    `${ev.notice.deadlineIso} ${ev.notice.shortTitle} 마감 개인 일정 등록해줘`
+                                  )
+                                }
+                                className="rounded-md bg-white border border-[#cbd5e1] px-2 py-0.5 font-semibold text-[var(--primary)] hover:bg-[var(--accent-tint)]"
+                              >
+                                마감일 일정 등록
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Today's DAN:IT Compact Summary */}
+                <div className="rounded-2xl border border-[#dbeafe] bg-white p-4 shadow-2xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full bg-[var(--primary)] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                        오늘의 단잇
+                      </span>
+                      <span className="text-[12.5px] font-semibold text-[var(--text-secondary)]">
+                        {todayKo}요일 · 로컬 개인 데이터 기반
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSend('내 학사 건강진단 해줘')}
+                        className="rounded-lg bg-[var(--accent-tint)] px-2.5 py-1 text-[12px] font-semibold text-[var(--primary)] hover:bg-blue-100"
+                      >
+                        학사 건강진단
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSend('19학점 기준으로 AI 학업 전략 비교해줘')}
+                        className="rounded-lg bg-[var(--accent-tint)] px-2.5 py-1 text-[12px] font-semibold text-[var(--primary)] hover:bg-blue-100"
+                      >
+                        학업 전략 AI
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onNavigateTab('mydanit')}
+                        className="text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                      >
+                        MY 단잇 열기 →
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-3 text-[12.5px]">
+                    <div className="rounded-xl bg-[var(--surface-elevated)] p-3">
+                      <div className="flex items-center gap-1 font-bold text-[var(--primary)]">
+                        <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        오늘 수업 ({todayClasses.length})
+                      </div>
+                      {nextClass ? (
+                        <p className="mt-1 text-[var(--text-primary)]">
+                          다음: <strong>{nextClass.courseName}</strong> ({nextClass.startTime}
+                          {nextClass.room ? `, ${nextClass.room}` : ''})
+                        </p>
+                      ) : todayClasses.length > 0 ? (
+                        <p className="mt-1 text-[var(--text-secondary)]">오늘 남은 수업이 없어요.</p>
+                      ) : (
+                        <p className="mt-1 text-[var(--text-secondary)]">오늘 등록된 수업 없음</p>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl bg-[var(--surface-elevated)] p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-[var(--primary)]">다가오는 할 일</span>
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                          개인 일정
+                        </span>
+                      </div>
+                      {openTasks.length > 0 ? (
+                        <ul className="mt-1 space-y-0.5 text-[var(--text-primary)]">
+                          {openTasks.map((t) => (
+                            <li key={t.id} className="truncate">
+                              <span className="font-bold text-[var(--accent)]">{calcDDay(t.dueDate)}</span>{' '}
+                              {t.title}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-1 text-[var(--text-secondary)]">미완료 개인 일정 없음</p>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl bg-[var(--surface-elevated)] p-3">
+                      <div className="font-bold text-[var(--primary)]">학점 · 졸업 진행</div>
+                      <p className="mt-1 text-[var(--text-primary)]">
+                        평점{' '}
+                        <strong>
+                          {personalSummary.cumulativeGpa !== null
+                            ? personalSummary.cumulativeGpa.toFixed(2)
+                            : '-'}
+                        </strong>{' '}
+                        · 취득 <strong>{personalSummary.earnedCredits}학점</strong>
+                      </p>
+                      {personalSummary.graduationProgress.percent !== null && (
+                        <p className="text-[11.5px] text-emerald-700">
+                          사용자 목표 대비 {personalSummary.graduationProgress.percent}% 달성
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {officialEvents.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2 text-[12px] text-[var(--text-secondary)]">
+                      <span className="rounded bg-[var(--accent-tint)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--primary)]">
+                        공식 일정
+                      </span>
+                      {officialEvents.map((ev) => (
+                        <span key={ev.id} className="truncate">
+                          {ev.title}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* 4 Role-Tailored Recommended Question Cards */}
           <div className="grid gap-3 sm:grid-cols-2">

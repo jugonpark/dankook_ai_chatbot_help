@@ -251,3 +251,13 @@
   - **AI 학사행정 해결 플랜**: 상황 분석 → 학칙 근거 → 조건 → 선택지 비교 → 서류 → 담당 부서 → 일정 등록 제안 (자동 DB 변경 없음).
   - **챗봇 & MY 단잇 통합**: 지연 로딩(`personalAgent`, `MyDanitPage`) 유지하여 초기 메인 번들 경량화 보존.
 - **검증 결과**: `tests/decisionEngine.test.ts` 추가 → Pytest **3/3 PASSED**, Vitest **13개 파일 / 50/50 PASSED** (총 53개 자동화 테스트), `tsc -b && vite build` **PASS**. 상세 내용은 `docs/DECISION_ENGINE_REPORT.md` 기록.
+
+---
+
+### Final Competition Readiness & Notice-to-Action (P0-1 ~ P0-6 완료)
+- **기준 커밋**: `dc4d368`.
+- **P0-1 공식 학칙 교정**: 학칙 제27조(`1.5` 미만 / `2과목 이상 & 6학점 이상 과락` / 수강신청 미실시 / 의·치·약대·수업연한 초과자 예외) 및 학칙 제26조(제적) 정확 반영, 잘못된 `1.75` 및 삭제된 `제43조` 제거, 과거 학사경고 이력 보존 및 부분 성적 미확정(`확인 필요`) 처리.
+- **P0-2 학업 전략 검증**: 학칙 시행세칙 제4조(일반 `19`학점 상한 vs 사용자 상한 분리), 신규+재수강 결합 탐색(`computeJointOptimalGpaPlan` — 소규모 완전탐색과 수학적 동치 검증), `F` 예상 취득학점 `0`, 반올림 전 목표 판정, 졸업유예 재수강 차단.
+- **P0-3 Notice-to-Action MVP**: 전자전기공학과 공식 공지 2건(`공학인증 포기서 제출`, `2027.02 졸업예정자 영어교과 면제 신청`) 직접 검수·구조화, 6개 상태(`해야 할 일`/`확인 필요`/`완료`/`해당 없음`/`선택 신청`/`마감`) 분기, 영어 면제 `Pass(P)`·취득학점 미부여 구분.
+- **P0-4 & P0-5 첫 화면 · 체험 모드 · Action-first UX**: 최초 접속 3버튼(`내 대학생활 관리하기`/`단잇 체험하기`/`그냥 질문하기`), `MemoryStorageBackend` 격리 체험 모드, 첫 화면 Notice-to-Action 카드(`이미 냄`/`안 냄`/`기억 안 남` 토글 + 확인 후 마감일 일정 등록), 고정 과거 날짜 제거.
+- **P0-6 검증 & CI**: `.github/workflows/deploy-pages.yml`에 12개 오프라인 Vitest 회귀 테스트 단계 추가, `tests/competitionReadiness.test.ts` 추가 → Pytest **3/3 PASSED**, Vitest **14개 파일 / 54/54 PASSED** (총 57개 자동화 테스트), `tsc -b && vite build` **PASS**. 상세 내용은 `docs/COMPETITION_READINESS_REPORT.md` 기록.

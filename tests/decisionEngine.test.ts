@@ -141,10 +141,11 @@ describe('DAN:IT Decision Engine (Health Check, Strategy Simulator, Admin Resolu
     const maxCredits = res.strategies.find((s) => s.id === 'max_credits')!;
     const minLoad = res.strategies.find((s) => s.id === 'min_load')!;
 
-    // max_gpa picks F + D = 6cr retake + 12cr new = 18cr total (earned +15 because F adds +3, D adds +0)
+    // Joint optimal GPA picks F + D = 6cr retake + 0cr new (4.17 GPA) because adding 12cr of A(4.0) dilutes 4.17 -> 4.07!
     expect(maxGpa.retakeCredits).toBe(6);
-    expect(maxGpa.newCourseCredits).toBe(12);
-    expect(maxGpa.earnedCreditsGain).toBe(15);
+    expect(maxGpa.newCourseCredits).toBe(0);
+    expect(maxGpa.projectedGpa).toBe(4.17);
+    expect(maxGpa.earnedCreditsGain).toBe(3);
 
     // max_credits picks F (3cr) + 15cr new = 18cr total -> +18 earned credits!
     expect(maxCredits.earnedCreditsGain).toBe(18);

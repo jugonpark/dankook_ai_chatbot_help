@@ -30,6 +30,9 @@ jobs:
       - name: Clean install dependencies
         run: npm ci --onnxruntime-node-install-cuda=skip
 
+      - name: Run offline unit & regression tests
+        run: npx vitest run tests/phase2.test.ts tests/searchEngine.test.ts tests/conversationEngine.test.ts tests/localLLM.test.ts tests/answerQuality.test.ts tests/generalization.test.ts tests/agentOrchestrator.test.ts tests/personalAcademicManager.test.ts tests/personalIntelligence.test.ts tests/releaseAuditFix.test.ts tests/decisionEngine.test.ts tests/competitionReadiness.test.ts
+
       - name: Type-check & Production Build
         env:
           VITE_BASE_PATH: ./

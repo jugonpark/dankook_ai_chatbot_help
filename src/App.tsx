@@ -286,6 +286,10 @@ export default function App() {
               favoriteIds={favoriteIds}
               personalSnapshot={personal.snapshot}
               personalSummary={personal.summary}
+              isDemoMode={personal.isDemoMode}
+              onEnterDemoMode={() => void personal.enterDemoMode()}
+              onExitDemoMode={() => void personal.exitDemoMode()}
+              onSetNoticeState={(noticeId, st) => void personal.setNoticeState(noticeId, st)}
               onToggleFavorite={toggleFavorite}
               onChangeScope={setScope}
               onSend={handleSend}

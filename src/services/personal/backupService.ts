@@ -36,6 +36,13 @@ const ProfileSchema = z.object({
   geTargetCredits: z.number().min(0).max(100).nullable(),
   activeAcademicYear: z.number().int().min(2000).max(2040).nullable().optional(),
   activeSemester: SemesterTermSchema.nullable().optional(),
+  department: z.string().nullable().optional(),
+  admissionYear: z.number().int().min(2000).max(2040).nullable().optional(),
+  expectedGraduationTerm: z.string().nullable().optional(),
+  isTransferOrChangeMajor: z.boolean().nullable().optional(),
+  isOnLeave: z.boolean().nullable().optional(),
+  isEarlyGraduation: z.boolean().nullable().optional(),
+  hasQualifyingEnglishScore: z.boolean().nullable().optional(),
   updatedAt: z.number(),
 });
 
@@ -70,6 +77,7 @@ export const PersonalBackupSchema = z.object({
   courses: z.array(CourseRecordSchema),
   timetable: z.array(TimetableSchema).default([]),
   tasks: z.array(TaskSchema).default([]),
+  noticeStates: z.record(z.string(), z.enum(['submitted', 'not_submitted', 'unknown'])).optional(),
   auditLog: z.array(z.any()).default([]),
 });
 
@@ -159,6 +167,7 @@ export function previewPersonalBackupRestore(
       courses: sanitizedCourses,
       timetable: parsed.data.timetable,
       tasks: parsed.data.tasks,
+      noticeStates: parsed.data.noticeStates ?? {},
       auditLog: [],
     },
     totalCoursesInBackup: sanitizedCourses.length,

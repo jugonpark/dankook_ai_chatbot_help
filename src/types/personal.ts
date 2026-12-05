@@ -45,6 +45,8 @@ export interface PersonalCourseRecord {
   updatedAt: number;
 }
 
+export type NoticeSubmissionState = 'submitted' | 'not_submitted' | 'unknown';
+
 export interface PersonalAcademicProfile {
   targetGpa: number | null;
   graduationTargetCredits: number | null; // Null until user explicitly sets it (never auto-saves fake 130)
@@ -52,6 +54,14 @@ export interface PersonalAcademicProfile {
   geTargetCredits: number | null;
   activeAcademicYear?: number | null; // Explicit active term for timetable filtering
   activeSemester?: SemesterTerm | null;
+  // Optional student context for Notice-to-Action (never fabricated when null/undefined)
+  department?: string | null;
+  admissionYear?: number | null;
+  expectedGraduationTerm?: string | null; // e.g. '2027-02'
+  isTransferOrChangeMajor?: boolean | null;
+  isOnLeave?: boolean | null;
+  isEarlyGraduation?: boolean | null;
+  hasQualifyingEnglishScore?: boolean | null;
   updatedAt: number;
 }
 
@@ -98,6 +108,7 @@ export interface PersonalAcademicSnapshot {
   courses: PersonalCourseRecord[];
   timetable: TimetableEntry[];
   tasks: PersonalTaskItem[];
+  noticeStates?: Record<string, NoticeSubmissionState>;
   auditLog: PersonalChangeLogEntry[];
 }
 

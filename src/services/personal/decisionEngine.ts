@@ -10,10 +10,7 @@ import {
   roundGpa,
   type LetterGrade,
 } from '../gpaCalculator';
-import {
-  calculateRequiredGradeFromRawQP,
-  computePersonalAcademicSummary,
-} from './academicMetrics';
+import { computePersonalAcademicSummary } from './academicMetrics';
 import { computeDeterministicRetakeStrategy } from './retakeStrategy';
 
 export type HealthCheckStatus = '충족' | '미충족' | '확인 필요' | '해당 없음';
@@ -34,6 +31,18 @@ export interface AcademicHealthReport {
   counts: Record<HealthCheckStatus, number>;
   items: AcademicHealthCheckItem[];
   caveat: string;
+}
+
+export interface AcademicWarningTermEvaluation {
+  termKey: string;
+  academicYear: number;
+  semester: '1학기' | '2학기';
+  rawTermGpa: number | null;
+  failedCourseCount: number;
+  failedCredits: number;
+  triggeredByLowGpa: boolean; // 학칙 제27조: 평점평균 1.5 미만
+  triggeredByFails: boolean; // 학칙 제27조: 2과목 이상 과락 AND 동시에 6학점 이상 과락
+  triggered: boolean;
 }
 
 export interface StudyStrategyOption {
@@ -59,7 +68,9 @@ export interface StudyStrategyReport {
   baseGpa: number | null;
   baseEarnedCredits: number;
   baseGpaCredits: number;
-  maxSemesterCredits: number;
+  userMaxSemesterCredits: number;
+  officialGeneralLimitCredits: number; // 학칙 시행세칙 제4조 일반 19학점 상한
+  isGraduationDeferred: boolean;
   assumedNewGrade: Exclude<LetterGrade, 'P' | 'NP'>;
   strategies: StudyStrategyOption[];
   officialCaveats: string[];
@@ -68,6 +79,7 @@ export interface StudyStrategyReport {
 export interface AcademicAdminResolutionPlan {
   topic: 'academic_warning' | 'leave_return' | 'graduation_deferral' | 'retake_vs_waiver';
   title: string;
+  conclusion: string;
   situationAnalysis: string;
   regulationIds: string[];
   applicableConditions: string[];
@@ -77,14 +89,80 @@ export interface AcademicAdminResolutionPlan {
   suggestedSchedulePrompt: string;
 }
 
+export const OFFICIAL_GENERAL_SEMESTER_CREDIT_LIMIT = 19; // 학칙 시행세칙 제4조 제1항
+export const ACADEMIC_WARNING_GPA_THRESHOLD = 1.5; // 학칙 제27조 제1호 (2026.8.31. 개정 기준)
+
 function formatIsoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 /**
+ * Evaluates regular semesters (1학기/2학기) against 단국대학교 학칙 제27조 (학사경고):
+ * - 해당 학기 원시 평점평균 1.5 미만 (1.49 -> triggered, 1.50 -> NOT triggered)
+ * - 2과목 이상 과락(F/NP) AND 동시에 6학점 이상 과락
+ * IMPORTANT: Uses ORIGINAL confirmed courses of each semester (never erases historical
+ * warning triggers even if a course was later retaken!).
+ */
+export function evaluateAcademicWarningTerms(
+  courses: PersonalCourseRecord[]
+): AcademicWarningTermEvaluation[] {
+  const regularTermMap = new Map<string, PersonalCourseRecord[]>();
+  for (const c of courses) {
+    if (c.gradeStatus !== 'confirmed') continue;
+    if (c.semester !== '1학기' && c.semester !== '2학기') continue;
+    const key = `${c.academicYear}-${c.semester}`;
+    const list = regularTermMap.get(key) ?? [];
+    list.push(c);
+    regularTermMap.set(key, list);
+  }
+
+  const results: AcademicWarningTermEvaluation[] = [];
+  for (const [termKey, termCourses] of regularTermMap.entries()) {
+    let termQP = 0;
+    let termGpaCr = 0;
+    let failedCourseCount = 0;
+    let failedCredits = 0;
+
+    for (const c of termCourses) {
+      if (c.grade === 'F') {
+        failedCourseCount += 1;
+        failedCredits += c.credits;
+        termGpaCr += c.credits; // F contributes 0 QP and counts in GPA denominator
+      } else if (c.grade === 'NP') {
+        failedCourseCount += 1;
+        failedCredits += c.credits;
+      } else if (c.grade !== 'P') {
+        termQP += GRADE_POINTS[c.grade] * c.credits;
+        termGpaCr += c.credits;
+      }
+    }
+
+    const rawTermGpa = termGpaCr > 0 ? termQP / termGpaCr : null;
+    const triggeredByLowGpa = rawTermGpa !== null && rawTermGpa < ACADEMIC_WARNING_GPA_THRESHOLD - 1e-9;
+    const triggeredByFails = failedCourseCount >= 2 && failedCredits >= 6;
+
+    results.push({
+      termKey,
+      academicYear: termCourses[0].academicYear,
+      semester: termCourses[0].semester as '1학기' | '2학기',
+      rawTermGpa,
+      failedCourseCount,
+      failedCredits,
+      triggeredByLowGpa,
+      triggeredByFails,
+      triggered: triggeredByLowGpa || triggeredByFails,
+    });
+  }
+
+  return results.sort(
+    (a, b) => a.academicYear - b.academicYear || (a.semester === '1학기' ? -1 : 1)
+  );
+}
+
+/**
  * Core Feature 1: 나의 학사 건강진단 (Academic Health Check)
- * Strictly classifies each item into 충족 / 미충족 / 확인 필요 / 해당 없음.
- * Never fabricates missing graduation criteria or asserts official graduation eligibility.
+ * Grounded strictly in official DKU rules (학칙 제26조·제27조·제47조, 시행세칙 제7조·제7조의3).
+ * Never asserts "학사경고 미해당 확정" on partial local data and never assumes 130 graduation credits.
  */
 export function runAcademicHealthCheck(params: {
   courses: PersonalCourseRecord[];
@@ -127,7 +205,7 @@ export function runAcademicHealthCheck(params: {
       title: '졸업 목표 대비 학점',
       status: '미충족',
       summary: `목표 ${gp.targetCredits}학점 중 ${gp.earnedCredits}학점 취득 (${gp.remainingCredits}학점 부족)`,
-      detail: `현재 사용자 설정 목표 대비 ${gp.percent}% 진행 중입니다. 남은 학기 수강계획과 재수강(F 과목 외 학점 미증가) 영향에 유의하세요.`,
+      detail: `현재 사용자 설정 목표 대비 ${gp.percent}% 진행 중입니다. 남은 학기 수강계획과 재수강(F 과목 외 취득학점 미증가) 영향에 유의하세요.`,
       regulationIds: ['DKU-2-1-1-ARTICLE-47'],
     });
   }
@@ -189,7 +267,7 @@ export function runAcademicHealthCheck(params: {
       status: '확인 필요',
       summary: `재수강 후보 ${summary.retakeCandidates.length}과목 (${preview}${summary.retakeCandidates.length > 3 ? ' 외' : ''})`,
       detail:
-        '학칙 시행세칙 제7조에 따라 C+ 이하 과목은 한 학기 최대 6학점, 최고 성적 A(4.0) 이하로 동일과목 재수강을 검토할 수 있습니다.',
+        '학칙 시행세칙 제7조: C+ 이하 과목은 한 학기 최대 6학점, 최고 성적 A(4.0) 이하로 동일과목 재수강을 검토할 수 있습니다.',
       regulationIds: ['DKU-2-1-2-ARTICLE-7'],
       actionLabel: 'AI 학업 전략 시뮬레이터로 최적 조합 비교',
     });
@@ -227,41 +305,52 @@ export function runAcademicHealthCheck(params: {
     });
   }
 
-  // 5. 학사경고 관련 확인 사항 (정규 학기 평점 1.75 미만 여부)
-  const confirmedRegularTerms = summary.semesterSummaries.filter(
-    (s) => (s.semester === '1학기' || s.semester === '2학기') && s.semesterGpa !== null
-  );
-  if (confirmedRegularTerms.length === 0) {
+  // 5. 학사경고 관련 확인 사항 — 학칙 제27조 (평점 1.5 미만, 2과목 이상 & 6학점 이상 과락, 수강신청 미실시) + 제26조 (제적)
+  const warningTerms = evaluateAcademicWarningTerms(courses);
+  const triggeredTerms = warningTerms.filter((t) => t.triggered);
+  if (warningTerms.length === 0) {
     items.push({
       id: 'academic_warning',
-      title: '학사경고 관련 확인',
+      title: '학사경고 관련 확인 (학칙 제27조)',
       status: '확인 필요',
-      summary: '확정된 정규 학기 평점 기록 없음',
-      detail: '정규 학기 성적이 등록되면 학사경고 기준(학기 평점 1.75 미만) 해당 여부를 점검해 드립니다.',
-      regulationIds: ['DKU-2-1-2-ARTICLE-8', 'DKU-2-1-1-ARTICLE-43'],
+      summary: '확정된 정규 학기 성적 기록 없음 (판단 보류)',
+      detail:
+        '학칙 제27조 일반 학부생 기준: ① 해당 학기 평점평균 1.5 미만, ② 2과목 이상 과락 및 동시에 6학점 이상 과락, ③ 재학 중 수강신청 미실시. 의·치·약대는 별도 유급 규정, 수업연한 초과자는 별도 기준을 적용하며 연속 3회(재입학 후 2회) 시 제적(학칙 제26조) 사유입니다.',
+      regulationIds: ['DKU-2-1-1-ARTICLE-27', 'DKU-2-1-1-ARTICLE-26'],
+    });
+  } else if (triggeredTerms.length > 0) {
+    const desc = triggeredTerms
+      .map((t) => {
+        const reasons: string[] = [];
+        if (t.triggeredByLowGpa && t.rawTermGpa !== null) {
+          reasons.push(`평점 ${roundGpa(t.rawTermGpa).toFixed(2)} (< 1.50)`);
+        }
+        if (t.triggeredByFails) {
+          reasons.push(`과락 ${t.failedCourseCount}과목·${t.failedCredits}학점 (≥ 2과목 & 6학점)`);
+        }
+        return `${t.academicYear}-${t.semester}(${reasons.join(', ')})`;
+      })
+      .join(', ');
+    items.push({
+      id: 'academic_warning',
+      title: '학사경고 관련 확인 (학칙 제27조)',
+      status: '미충족',
+      summary: `학사경고 기준 해당 학기 ${triggeredTerms.length}건 감지: ${desc}`,
+      detail:
+        '학칙 제27조에 따라 지도교수 상담 및 교수학습개발센터 학습능력진단평가·학습역량강화프로그램 이수가 필요할 수 있으며, 연속 3회(재입학 후 2회) 누적 시 제적(학칙 제26조) 사유가 됩니다. 추후 재수강으로 성적이 대체되더라도 과거 실제 학사경고 이력은 자동 삭제되지 않으므로 포털 학적부에서 공식 이력을 확인하세요.',
+      regulationIds: ['DKU-2-1-1-ARTICLE-27', 'DKU-2-1-1-ARTICLE-26'],
     });
   } else {
-    const lowTerms = confirmedRegularTerms.filter((t) => (t.semesterGpa ?? 4.5) < 1.75);
-    if (lowTerms.length > 0) {
-      items.push({
-        id: 'academic_warning',
-        title: '학사경고 관련 확인',
-        status: '미충족',
-        summary: `평점 1.75 미만 학기 ${lowTerms.length}건 감지 (${lowTerms.map((t) => `${t.academicYear}-${t.semester} ${t.semesterGpa?.toFixed(2)}`).join(', ')})`,
-        detail:
-          '정규 학기 평점이 1.75 미만인 경우 학사경고 대상이 될 수 있으며 누적 횟수에 따라 제적 사유가 됩니다. 공식 포털 학적부 및 교무처 안내를 즉시 확인하세요.',
-        regulationIds: ['DKU-2-1-2-ARTICLE-8', 'DKU-2-1-1-ARTICLE-43'],
-      });
-    } else {
-      items.push({
-        id: 'academic_warning',
-        title: '학사경고 관련 확인',
-        status: '충족',
-        summary: `기록된 정규 ${confirmedRegularTerms.length}개 학기 모두 평점 1.75 이상`,
-        detail: '입력된 확정 정규 학기 기준 학사경고 위험 구간(1.75 미만)은 감지되지 않았습니다.',
-        regulationIds: ['DKU-2-1-2-ARTICLE-8'],
-      });
-    }
+    // Partial local data must NEVER assert "학사경고 미해당 확정"!
+    items.push({
+      id: 'academic_warning',
+      title: '학사경고 관련 확인 (학칙 제27조)',
+      status: '확인 필요',
+      summary: `입력된 정규 ${warningTerms.length}개 학기 기준 1.5 미만·2과목/6학점 과락 미감지 (포털 최종 확인 필요)`,
+      detail:
+        '현재 입력된 성적만으로는 학사경고 조건(평점 1.5 미만 또는 2과목 이상·6학점 이상 과락)이 감지되지 않았습니다. 다만 누락된 과목, 재학 중 수강신청 미실시 여부, 의·치·약대 별도 유급 규정 및 수업연한 초과자 기준은 포털 학적부에서 직접 확인해야 합니다.',
+      regulationIds: ['DKU-2-1-1-ARTICLE-27', 'DKU-2-1-1-ARTICLE-26'],
+    });
   }
 
   // 6. 졸업인증 및 필수 요건 (절대 로컬 데이터만으로 확정 금지)
@@ -307,7 +396,7 @@ export function runAcademicHealthCheck(params: {
       title: '놓치고 있는 신청 · 마감 일정',
       status: '확인 필요',
       summary: '등록된 개인 마감 일정 없음',
-      detail: 'MY 단잇 또는 챗봇에서 과제·시험·학사신청 마감일을 등록해 두면 임박 일정을 자동으로 점검해 드립니다.',
+      detail: 'MY 단잇 또는 공지 카드에서 마감일을 등록해 두면 임박 일정을 자동으로 점검해 드립니다.',
       regulationIds: [],
     });
   } else {
@@ -337,14 +426,142 @@ export function runAcademicHealthCheck(params: {
     counts,
     items,
     caveat:
-      '본 진단은 브라우저 로컬(MY 단잇)에 사용자가 입력한 성적·일정과 공식 학칙 근거를 결합한 참고 분석이며, 공식 졸업 판정이나 학적 처리를 대체하지 않습니다.',
+      '본 진단은 브라우저 로컬(MY 단잇)에 사용자가 입력한 성적·일정과 단국대 공식 학칙 근거를 결합한 참고 분석이며, 공식 졸업 판정이나 학적 처리를 대체하지 않습니다.',
+  };
+}
+
+/**
+ * Jointly optimizes (retakeCourses <= 6cr, newCourseCredits <= maxSemesterCredits - retakeCredits)
+ * using 0/1 Knapsack DP over retake credit units + exact evaluation of each feasible new-course credit load.
+ * Never claims retake-only DP alone is globally optimal when combined with new courses!
+ */
+export function computeJointOptimalGpaPlan(params: {
+  baseRawQP: number;
+  baseGpaCredits: number;
+  retakeCandidates: PersonalCourseRecord[];
+  maxSemesterCredits: number;
+  assumedNewGrade: Exclude<LetterGrade, 'P' | 'NP'>;
+  isGraduationDeferred?: boolean;
+}): {
+  retakeCourses: PersonalCourseRecord[];
+  retakeCredits: number;
+  newCourseCredits: number;
+  rawProjectedGpa: number | null;
+} {
+  const {
+    baseRawQP,
+    baseGpaCredits,
+    retakeCandidates,
+    maxSemesterCredits,
+    assumedNewGrade,
+    isGraduationDeferred = false,
+  } = params;
+
+  const assumedNewPt = GRADE_POINTS[assumedNewGrade];
+  const maxRetakeCredits = isGraduationDeferred
+    ? 0
+    : Math.min(RETAKE_MAX_CREDITS_PER_SEMESTER, maxSemesterCredits);
+  const maxRetakeUnits = Math.round(maxRetakeCredits * 2);
+
+  // DP[u] = best retake subset of EXACTLY u half-credits maximizing retakeGainQP (tie-break: F earned credits)
+  interface RetakeDpNode {
+    gainQP: number;
+    earnedGain: number;
+    courses: PersonalCourseRecord[];
+  }
+  const dp: Array<RetakeDpNode | null> = Array(maxRetakeUnits + 1).fill(null);
+  dp[0] = { gainQP: 0, earnedGain: 0, courses: [] };
+
+  if (maxRetakeUnits > 0) {
+    for (const c of retakeCandidates) {
+      const uItem = Math.round(c.credits * 2);
+      if (uItem <= 0 || uItem > maxRetakeUnits) continue;
+      const oldPt = c.grade === 'P' || c.grade === 'NP' ? 0 : GRADE_POINTS[c.grade];
+      const gainQP = (RETAKE_MAX_GRADE_POINT - oldPt) * c.credits;
+      const earnedGain = c.grade === 'F' ? c.credits : 0;
+
+      for (let u = maxRetakeUnits; u >= uItem; u--) {
+        const prev = dp[u - uItem];
+        if (!prev) continue;
+        const candGain = prev.gainQP + gainQP;
+        const candEarned = prev.earnedGain + earnedGain;
+        const cur = dp[u];
+        if (
+          !cur ||
+          candGain > cur.gainQP + 1e-9 ||
+          (Math.abs(candGain - cur.gainQP) <= 1e-9 && candEarned > cur.earnedGain)
+        ) {
+          dp[u] = {
+            gainQP: candGain,
+            earnedGain: candEarned,
+            courses: [...prev.courses, c],
+          };
+        }
+      }
+    }
+  }
+
+  let best: {
+    retakeCourses: PersonalCourseRecord[];
+    retakeCredits: number;
+    newCourseCredits: number;
+    rawProjectedGpa: number | null;
+    earnedGain: number;
+  } = {
+    retakeCourses: [],
+    retakeCredits: 0,
+    newCourseCredits: 0,
+    rawProjectedGpa: baseGpaCredits > 0 ? baseRawQP / baseGpaCredits : null,
+    earnedGain: 0,
+  };
+
+  // Joint search over every achievable retake credit load (u/2) AND feasible newCourseCredits (0 .. maxSemesterCredits - retakeCr)
+  for (let u = 0; u <= maxRetakeUnits; u++) {
+    const node = dp[u];
+    if (!node) continue;
+    const retakeCr = u / 2;
+    const maxNewCr = Math.max(0, Math.floor(maxSemesterCredits - retakeCr));
+
+    // Evaluate both 0 new credits and full maxNewCr (monotonic in newCourseCredits for GPA!)
+    const candidateNewLoads = maxNewCr > 0 ? [0, maxNewCr] : [0];
+    for (const newCr of candidateNewLoads) {
+      if (retakeCr === 0 && newCr === 0 && baseGpaCredits === 0) continue;
+      const nextGpaCr = baseGpaCredits + newCr;
+      const rawNextGpa =
+        nextGpaCr > 0 ? (baseRawQP + node.gainQP + assumedNewPt * newCr) / nextGpaCr : null;
+      const newEarned = assumedNewGrade === 'F' ? 0 : newCr;
+      const totalEarnedGain = node.earnedGain + newEarned;
+
+      if (rawNextGpa === null) continue;
+      if (
+        best.rawProjectedGpa === null ||
+        rawNextGpa > best.rawProjectedGpa + 1e-9 ||
+        (Math.abs(rawNextGpa - best.rawProjectedGpa) <= 1e-9 && totalEarnedGain > best.earnedGain)
+      ) {
+        best = {
+          retakeCourses: node.courses,
+          retakeCredits: retakeCr,
+          newCourseCredits: newCr,
+          rawProjectedGpa: rawNextGpa,
+          earnedGain: totalEarnedGain,
+        };
+      }
+    }
+  }
+
+  return {
+    retakeCourses: best.retakeCourses,
+    retakeCredits: best.retakeCredits,
+    newCourseCredits: best.newCourseCredits,
+    rawProjectedGpa: best.rawProjectedGpa,
   };
 }
 
 /**
  * Core Feature 2: AI 학업 전략 시뮬레이터 (Academic Strategy Simulator)
- * Reuses 0/1 Knapsack DP retake optimization + RAW unrounded quality points.
- * Accounts for TOTAL semester credit load = retakeCredits + newCourseCredits <= maxSemesterCredits.
+ * - Grounded in 학칙 시행세칙 제4조 (일반 19학점 상한, 4.0+/이월 +3학점 예외) & 제7조 (재수강 6학점·A 상한).
+ * - Uses RAW unrounded quality points and checks target achievability BEFORE rounding.
+ * - Handles F assumed grade (0 earned credit gain), 0 new credits, and graduation deferral exception.
  */
 export function simulateAcademicStrategies(params: {
   courses: PersonalCourseRecord[];
@@ -352,11 +569,16 @@ export function simulateAcademicStrategies(params: {
   maxSemesterCredits?: number;
   assumedNewGrade?: Exclude<LetterGrade, 'P' | 'NP'>;
   customTargetGpa?: number | null;
+  isGraduationDeferred?: boolean;
 }): StudyStrategyReport {
   const { courses, profile } = params;
-  const maxSemesterCredits = Math.max(6, Math.min(24, params.maxSemesterCredits ?? 18));
+  const userMaxSemesterCredits = Math.max(
+    1,
+    Math.min(24, params.maxSemesterCredits ?? OFFICIAL_GENERAL_SEMESTER_CREDIT_LIMIT)
+  );
   const assumedNewGrade: Exclude<LetterGrade, 'P' | 'NP'> = params.assumedNewGrade ?? 'A';
   const assumedNewPt = GRADE_POINTS[assumedNewGrade];
+  const isGraduationDeferred = Boolean(params.isGraduationDeferred);
 
   const summary = computePersonalAcademicSummary(courses, profile);
   const dpReport = computeDeterministicRetakeStrategy(courses, profile);
@@ -368,28 +590,31 @@ export function simulateAcademicStrategies(params: {
   const targetGrad = profile.graduationTargetCredits;
 
   const projectOutcome = (retakes: PersonalCourseRecord[], newCredits: number) => {
-    const retakeCr = retakes.reduce((s, c) => s + c.credits, 0);
-    // Retake replaces old grade point with A(4.0); GPA denominator does NOT grow for retakes
-    const retakeGainQP = retakes.reduce((s, c) => {
+    const effectiveRetakes = isGraduationDeferred ? [] : retakes;
+    const retakeCr = effectiveRetakes.reduce((s, c) => s + c.credits, 0);
+    const retakeGainQP = effectiveRetakes.reduce((s, c) => {
       const oldPt = c.grade === 'P' || c.grade === 'NP' ? 0 : GRADE_POINTS[c.grade];
       return s + (RETAKE_MAX_GRADE_POINT - oldPt) * c.credits;
     }, 0);
-    // Only F retakes add earned credits (C+/C/D+/D were already earned)
-    const retakeEarnedGain = retakes
+    const retakeEarnedGain = effectiveRetakes
       .filter((c) => c.grade === 'F')
       .reduce((s, c) => s + c.credits, 0);
+
+    // P0-2: F assumed grade yields ZERO earned credits!
+    const newEarnedGain = assumedNewGrade === 'F' ? 0 : newCredits;
 
     const nextQP = baseRawQP + retakeGainQP + assumedNewPt * newCredits;
     const nextGpaCr = baseGpaCr + newCredits;
     const projectedGpa = nextGpaCr > 0 ? roundGpa(nextQP / nextGpaCr) : null;
     const deltaGpa =
       projectedGpa !== null && baseGpa !== null ? roundGpa(projectedGpa - baseGpa) : null;
-    const earnedCreditsGain = retakeEarnedGain + newCredits;
+    const earnedCreditsGain = retakeEarnedGain + newEarnedGain;
     const projectedEarnedCredits = baseEarned + earnedCreditsGain;
     const remainingGradCredits =
       targetGrad !== null ? Math.max(0, targetGrad - projectedEarnedCredits) : null;
 
     return {
+      retakeCourses: effectiveRetakes,
       retakeCredits: retakeCr,
       newCourseCredits: newCredits,
       totalLoadCredits: retakeCr + newCredits,
@@ -403,67 +628,75 @@ export function simulateAcademicStrategies(params: {
 
   const strategies: StudyStrategyOption[] = [];
 
-  // Strategy 1: 평점 최대화 (Best DP retake <= 6cr + remaining new credits)
-  const bestRetakes = dpReport.bestSemesterCombination?.selectedCourses ?? [];
-  const bestRetakeCr = bestRetakes.reduce((s, c) => s + c.credits, 0);
-  const s1NewCr = Math.max(0, maxSemesterCredits - bestRetakeCr);
-  const s1 = projectOutcome(bestRetakes, s1NewCr);
+  // Strategy 1: 평점 최대화 (Joint optimal retake + new credits)
+  const jointBest = computeJointOptimalGpaPlan({
+    baseRawQP,
+    baseGpaCredits: baseGpaCr,
+    retakeCandidates: summary.retakeCandidates,
+    maxSemesterCredits: userMaxSemesterCredits,
+    assumedNewGrade,
+    isGraduationDeferred,
+  });
+  const s1 = projectOutcome(jointBest.retakeCourses, jointBest.newCourseCredits);
   strategies.push({
     id: 'max_gpa',
     title: '평점 최대화 전략',
-    tagline:
-      bestRetakes.length > 0
-        ? `DP 최적 재수강 ${bestRetakeCr}학점 + 신규 ${s1NewCr}학점 (총 ${s1.totalLoadCredits}학점)`
-        : `재수강 대상 없음 · 신규 ${s1NewCr}학점 집중`,
-    retakeCourses: bestRetakes,
+    tagline: isGraduationDeferred
+      ? `졸업유예 상태(재수강 불가) · 신규 ${s1.newCourseCredits}학점`
+      : `재수강 ${s1.retakeCredits}학점 + 신규 ${s1.newCourseCredits}학점 (총 ${s1.totalLoadCredits}학점)`,
     ...s1,
-    appliedRegulations: ['DKU-2-1-2-ARTICLE-7', 'DKU-2-1-2-ARTICLE-5'],
+    appliedRegulations: ['DKU-2-1-2-ARTICLE-4', 'DKU-2-1-2-ARTICLE-7'],
     assumptions: [
-      `재수강 과목은 학칙 시행세칙 제7조 상한 A(4.0), 신규 과목은 평균 ${assumedNewGrade}(${assumedNewPt.toFixed(1)}) 가정`,
-      `전체 수강학점 상한 ${maxSemesterCredits}학점(재수강 포함) 적용`,
+      `사용자 설정 수강학점 상한 ${userMaxSemesterCredits}학점 (공식 일반 상한 19학점 기준과 구분)`,
+      `재수강 상한 A(4.0), 신규 과목 평균 ${assumedNewGrade}(${assumedNewPt.toFixed(1)}) 가정 · 신규+재수강 결합 탐색`,
     ],
-    pros: ['원시 평점합계 기준 누적 평점 상승 폭이 가장 큼', '한 학기 재수강 6학점 한도를 최적 효율로 활용'],
+    pros: ['신규 수강과 재수강 조합 전체 중 원시 평점합계 기준 최고 예상 평점 도출'],
     cons: [
-      bestRetakes.some((c) => c.grade !== 'F')
-        ? 'F 이외 재수강 과목은 취득학점이 추가로 늘어나지 않아 졸업학점 확보 속도가 다소 느려질 수 있음'
-        : '수강 부담이 최대 학점에 가까움',
+      s1.newCourseCredits === 0
+        ? '신규 수강 0학점으로 구성되어 일반 학기 최소 수강학점(최종학기 예외 포함) 여부를 확인해야 함'
+        : '취득학점 증가 속도가 졸업학점 우선 전략보다 완만할 수 있음',
     ],
   });
 
-  // Strategy 2: 졸업학점 충족 우선 (F retakes only + maximize new credits)
+  // Strategy 2: 졸업학점 충족 우선 (F retakes + max new credits up to userMaxSemesterCredits)
   const fRetakes: PersonalCourseRecord[] = [];
   let fCr = 0;
-  for (const imp of dpReport.individualImpacts) {
-    if (imp.course.grade === 'F' && fCr + imp.course.credits <= RETAKE_MAX_CREDITS_PER_SEMESTER) {
-      fRetakes.push(imp.course);
-      fCr += imp.course.credits;
+  if (!isGraduationDeferred) {
+    for (const imp of dpReport.individualImpacts) {
+      if (
+        imp.course.grade === 'F' &&
+        fCr + imp.course.credits <= Math.min(RETAKE_MAX_CREDITS_PER_SEMESTER, userMaxSemesterCredits)
+      ) {
+        fRetakes.push(imp.course);
+        fCr += imp.course.credits;
+      }
     }
   }
-  const s2NewCr = Math.max(0, maxSemesterCredits - fCr);
+  const s2NewCr = Math.max(0, userMaxSemesterCredits - fCr);
   const s2 = projectOutcome(fRetakes, s2NewCr);
   strategies.push({
     id: 'max_credits',
     title: '졸업학점 충족 우선 전략',
     tagline:
-      fCr > 0
-        ? `F 재수강 ${fCr}학점 + 신규 ${s2NewCr}학점 (취득 +${s2.earnedCreditsGain}학점)`
-        : `신규 과목 ${s2NewCr}학점 전량 이수 (취득 +${s2.earnedCreditsGain}학점)`,
-    retakeCourses: fRetakes,
+      s2.retakeCredits > 0
+        ? `F 재수강 ${s2.retakeCredits}학점 + 신규 ${s2.newCourseCredits}학점 (취득 +${s2.earnedCreditsGain}학점)`
+        : `신규 과목 ${s2.newCourseCredits}학점 이수 (취득 +${s2.earnedCreditsGain}학점)`,
     ...s2,
-    appliedRegulations: ['DKU-2-1-1-ARTICLE-47', 'DKU-2-1-2-ARTICLE-5'],
+    appliedRegulations: ['DKU-2-1-1-ARTICLE-47', 'DKU-2-1-2-ARTICLE-4'],
     assumptions: [
-      `신규 과목 평균 ${assumedNewGrade}(${assumedNewPt.toFixed(1)}) 취득 가정`,
-      'C+~D 과목 재수강을 미루고 취득학점이 순증가하는 신규 과목·F 재수강에 집중',
+      `신규 과목 평균 ${assumedNewGrade}(${assumedNewPt.toFixed(1)}) 가정${assumedNewGrade === 'F' ? ' (F 예상 시 취득학점 증가 0)' : ''}`,
+      '취득학점이 순증가하는 신규 과목과 F 재수강에 학점을 집중',
     ],
     pros: [`한 학기에 취득학점을 최대 +${s2.earnedCreditsGain}학점 확보`, '초과학기 위험 최소화'],
-    cons: ['기존 C+/D 과목의 평점 회복 효과는 다음 학기로 이연됨'],
+    cons: ['기존 C+~D 과목의 평점 회복은 다음 학기로 이연됨'],
   });
 
   // Strategy 3: 수강 부담 최소화 (Compact <= 12cr)
-  const minLoadCap = Math.min(12, maxSemesterCredits);
-  const topOneRetake = dpReport.individualImpacts[0]
-    ? [dpReport.individualImpacts[0].course]
-    : [];
+  const minLoadCap = Math.min(12, userMaxSemesterCredits);
+  const topOneRetake =
+    !isGraduationDeferred && dpReport.individualImpacts[0]
+      ? [dpReport.individualImpacts[0].course]
+      : [];
   const topOneCr = topOneRetake.reduce((s, c) => s + c.credits, 0);
   const s3Retakes = topOneCr <= minLoadCap ? topOneRetake : [];
   const s3RetakeCr = s3Retakes.reduce((s, c) => s + c.credits, 0);
@@ -472,69 +705,94 @@ export function simulateAcademicStrategies(params: {
   strategies.push({
     id: 'min_load',
     title: '수강 부담 최소화 전략',
-    tagline: `총 ${s3.totalLoadCredits}학점 (재수강 ${s3RetakeCr} + 신규 ${s3NewCr})`,
-    retakeCourses: s3Retakes,
+    tagline: `총 ${s3.totalLoadCredits}학점 (재수강 ${s3.retakeCredits} + 신규 ${s3.newCourseCredits})`,
     ...s3,
-    appliedRegulations: ['DKU-2-1-2-ARTICLE-7'],
+    appliedRegulations: ['DKU-2-1-2-ARTICLE-4', 'DKU-2-1-2-ARTICLE-7'],
     assumptions: [
-      `총 수강학점을 ${minLoadCap}학점으로 제한해 시험·과제·취업 준비 병행 여유 확보`,
-      `신규 과목 평균 ${assumedNewGrade}(${assumedNewPt.toFixed(1)}) 가정`,
+      `총 수강학점을 ${minLoadCap}학점으로 축소해 취업·자격증·시험 집중 여유 확보`,
+      '장학금 수혜 최소 이수학점(별도 기준) 및 최종학기 최소 수강 기준은 별도 확인 필요',
     ],
-    pros: ['과목 수가 적어 높은 성적 달성 및 취업·자격증 병행에 유리', '과부하로 인한 성적 하락 위험 감소'],
-    cons: ['취득학점 증가 폭이 작아 잔여 졸업학점이 많다면 추가 학기 계획을 함께 세워야 함'],
+    pros: ['과목 수 축소로 고성적 달성 및 학습 집중도 향상'],
+    cons: ['취득학점 증가 폭이 작아 잔여 졸업학점이 많으면 추가 학기 계획 필요'],
   });
 
-  // Strategy 4: 신규 수강과 재수강 균형 (1 key retake + balanced new courses up to 15cr)
-  const balancedCap = Math.min(15, maxSemesterCredits);
-  const s4Retakes = topOneCr <= RETAKE_MAX_CREDITS_PER_SEMESTER ? topOneRetake : [];
+  // Strategy 4: 신규 수강과 재수강 균형 (<= 15cr)
+  const balancedCap = Math.min(15, userMaxSemesterCredits);
+  const s4Retakes = topOneCr <= Math.min(RETAKE_MAX_CREDITS_PER_SEMESTER, balancedCap) ? topOneRetake : [];
   const s4RetakeCr = s4Retakes.reduce((s, c) => s + c.credits, 0);
   const s4NewCr = Math.max(0, balancedCap - s4RetakeCr);
   const s4 = projectOutcome(s4Retakes, s4NewCr);
   strategies.push({
     id: 'balanced',
     title: '신규 수강 · 재수강 균형 전략',
-    tagline: `핵심 재수강 ${s4RetakeCr}학점 + 신규 ${s4NewCr}학점 (총 ${s4.totalLoadCredits}학점)`,
-    retakeCourses: s4Retakes,
+    tagline: `핵심 재수강 ${s4.retakeCredits}학점 + 신규 ${s4.newCourseCredits}학점 (총 ${s4.totalLoadCredits}학점)`,
     ...s4,
-    appliedRegulations: ['DKU-2-1-2-ARTICLE-7', 'DKU-2-1-1-ARTICLE-47'],
+    appliedRegulations: ['DKU-2-1-2-ARTICLE-4', 'DKU-2-1-2-ARTICLE-7'],
     assumptions: [
       '가장 ΔGPA 효과가 큰 1과목만 재수강하고 나머지를 신규 학점으로 배분',
       `신규 과목 평균 ${assumedNewGrade}(${assumedNewPt.toFixed(1)}) 가정`,
     ],
-    pros: ['평점 개선과 졸업학점 진도를 균형 있게 병행', '15학점 내외로 현실적인 학습 강도 유지'],
-    cons: ['재수강 후보가 많다면 평점 회복이 여러 학기에 분산됨'],
+    pros: ['평점 개선과 졸업학점 진도를 균형 있게 병행'],
+    cons: ['재수강 후보가 많으면 평점 회복이 여러 학기에 분산됨'],
   });
 
-  // Strategy 5: 사용자 지정 목표 (when targetGpa is provided)
+  // Strategy 5: 사용자 지정 목표 (unrounded achievability check!)
   const effectiveTarget = params.customTargetGpa ?? profile.targetGpa;
   if (effectiveTarget !== null && effectiveTarget !== undefined && effectiveTarget > 0) {
-    const retakeGainQP = bestRetakes.reduce((s, c) => {
+    const dpRetakes = isGraduationDeferred
+      ? []
+      : (dpReport.bestSemesterCombination?.selectedCourses ?? []).filter(
+          (c) => c.credits <= userMaxSemesterCredits
+        );
+    const dpRetakeCr = dpRetakes.reduce((s, c) => s + c.credits, 0);
+    const availNewCr = Math.max(0, userMaxSemesterCredits - dpRetakeCr);
+    const retakeGainQP = dpRetakes.reduce((s, c) => {
       const oldPt = c.grade === 'P' || c.grade === 'NP' ? 0 : GRADE_POINTS[c.grade];
       return s + (RETAKE_MAX_GRADE_POINT - oldPt) * c.credits;
     }, 0);
-    const req = calculateRequiredGradeFromRawQP(
-      baseRawQP + retakeGainQP,
-      baseGpaCr,
-      effectiveTarget,
-      Math.max(1, s1NewCr)
-    );
+
+    let tagline: string;
+    let achievable = false;
+    let detailMsg: string;
+    if (effectiveTarget > 4.5 + 1e-9) {
+      tagline = `목표 평점 ${effectiveTarget.toFixed(2)}은 4.50 만점 초과로 달성 불가`;
+      detailMsg = '단국대학교 성적 평점 만점은 4.50입니다. 4.50 이하의 목표 평점을 입력해 주세요.';
+    } else if (availNewCr === 0) {
+      const rawAfter = baseGpaCr > 0 ? (baseRawQP + retakeGainQP) / baseGpaCr : 0;
+      achievable = rawAfter >= effectiveTarget - 1e-9;
+      tagline = achievable
+        ? `신규 0학점 + 재수강 ${dpRetakeCr}학점만으로 목표 달성 가능 (예상 ${roundGpa(rawAfter).toFixed(2)})`
+        : `신규 0학점 + 재수강 ${dpRetakeCr}학점만으로 목표 미달 (예상 ${roundGpa(rawAfter).toFixed(2)} < ${effectiveTarget.toFixed(2)})`;
+      detailMsg = tagline;
+    } else {
+      // Unrounded achievability check BEFORE rounding!
+      const rawNeededQP = effectiveTarget * (baseGpaCr + availNewCr) - (baseRawQP + retakeGainQP);
+      const rawRequiredGpa = rawNeededQP / availNewCr;
+      achievable = rawRequiredGpa <= 4.5 + 1e-9;
+      if (rawRequiredGpa <= 0) {
+        tagline = `재수강 ${dpRetakeCr}학점 반영 시 이미 목표 ${effectiveTarget.toFixed(2)} 구간 도달`;
+        detailMsg = tagline;
+      } else if (achievable) {
+        tagline = `재수강 ${dpRetakeCr}학점 + 신규 ${availNewCr}학점 평균 ${roundGpa(rawRequiredGpa).toFixed(2)} 필요`;
+        detailMsg = `원시 평점합계 기준 신규 ${availNewCr}학점에서 평균 ${rawRequiredGpa.toFixed(3)} (표시 ${roundGpa(rawRequiredGpa).toFixed(2)}) 이상 취득 시 달성 가능합니다.`;
+      } else {
+        tagline = `단일 학기 달성 불가 (필요 평균 ${rawRequiredGpa.toFixed(2)} > 4.50)`;
+        detailMsg = `반올림 전 원시 계산 기준 신규 ${availNewCr}학점에서 평균 ${rawRequiredGpa.toFixed(3)}이 필요해 4.50 만점을 초과합니다. 다학기 분산이나 학점포기를 함께 검토하세요.`;
+      }
+    }
+
+    const s5 = projectOutcome(dpRetakes, availNewCr);
     strategies.push({
       id: 'custom_target',
       title: `목표 평점 ${effectiveTarget.toFixed(2)} 달성 전략`,
-      tagline: req.achievable
-        ? `최적 재수강 ${bestRetakeCr}학점 + 신규 ${s1NewCr}학점 평균 ${req.requiredGpa.toFixed(2)} 필요`
-        : `단일 학기 달성 어려움 (필요 평균 ${req.requiredGpa.toFixed(2)} > 4.50)`,
-      retakeCourses: bestRetakes,
-      ...s1,
-      appliedRegulations: ['DKU-2-1-2-ARTICLE-7', 'DKU-2-1-2-ARTICLE-7-3'],
-      assumptions: [
-        `사용자 목표 평점 ${effectiveTarget.toFixed(2)} 기준 원시 평점합계 역산`,
-        req.message,
-      ],
-      pros: ['목표 평점 달성을 위해 신규 과목에서 필요한 최소 평점을 정확히 제시'],
-      cons: req.achievable
-        ? ['실제 개설 과목 및 수강신청 성공 여부에 따라 계획 조정이 필요함']
-        : ['1학기만으로 목표 달성이 어려워 다학기 분산 또는 학점포기 병행 검토 필요'],
+      tagline,
+      ...s5,
+      appliedRegulations: ['DKU-2-1-2-ARTICLE-4', 'DKU-2-1-2-ARTICLE-7', 'DKU-2-1-2-ARTICLE-7-3'],
+      assumptions: [detailMsg],
+      pros: ['반올림 전 원시 평점합계로 목표 달성 가능 여부를 정확히 판정'],
+      cons: achievable
+        ? ['실제 개설 과목 및 수강신청 결과에 따라 조정 필요']
+        : ['1학기만으로 목표 달성이 불가능해 다학기 분산 또는 학점포기 병행 필요'],
     });
   }
 
@@ -542,21 +800,22 @@ export function simulateAcademicStrategies(params: {
     baseGpa,
     baseEarnedCredits: baseEarned,
     baseGpaCredits: baseGpaCr,
-    maxSemesterCredits,
+    userMaxSemesterCredits,
+    officialGeneralLimitCredits: OFFICIAL_GENERAL_SEMESTER_CREDIT_LIMIT,
+    isGraduationDeferred,
     assumedNewGrade,
     strategies,
     officialCaveats: [
-      '학칙 시행세칙 제5조(수강신청 학점) 및 제7조(재수강 학기당 6학점·최고 A 상한)를 반영한 참고 시뮬레이션입니다.',
-      '학사학위취득유예 상태에서는 재수강과 학점포기 모두 불가합니다.',
-      '실제 과목 개설 여부와 학과별 수강 제한은 단국대 포털 강의시간표에서 확인해야 합니다.',
+      `학칙 시행세칙 제4조: 일반 학기당 수강학점은 19학점 이내이며, 직전학기 평점 4.0 이상 또는 학점 이월 학생은 각 3학점 추가 가능(과락자·의치약대 제외), 일부 학과는 21학점 예외가 적용됩니다.`,
+      `현재 시뮬레이션은 사용자 입력 상한(${userMaxSemesterCredits}학점) 기준이며, 본인의 실제 수강 가능 학점은 포털 수강신청 화면에서 확인해야 합니다.`,
+      '학칙 시행세칙 제7조: 재수강은 한 학기 최대 6학점·최고 성적 A(4.0) 이하이며, 학사학위취득유예 상태에서는 재수강과 학점포기 모두 불가합니다.',
     ],
   };
 }
 
 /**
  * Core Feature 3: AI 학사행정 해결 플랜 (Academic Admin Resolution Plan)
- * Personal Situation -> Official Rules -> Conditions -> Option Comparison -> Documents -> Office -> Schedule Suggestion
- * NEVER mutates personal DB automatically.
+ * Action-first conclusion + NO hardcoded past dates!
  */
 export function buildAcademicAdminPlan(params: {
   query: string;
@@ -568,24 +827,27 @@ export function buildAcademicAdminPlan(params: {
 
   const situationPrefix =
     params.courses.length > 0
-      ? `현재 MY 단잇 등록 기준 확정 평점 ${summary.cumulativeGpa !== null ? summary.cumulativeGpa.toFixed(2) : '산정 불가'}, 취득 ${summary.earnedCredits}학점, C+ 이하 재수강 후보 ${summary.retakeCandidates.length}과목입니다.`
-      : '현재 MY 단잇에 등록된 개인 성적은 없으며, 공식 학칙 기준으로 맞춤 해결 절차를 안내합니다.';
+      ? `현재 MY 단잇 기준 확정 평점 ${summary.cumulativeGpa !== null ? summary.cumulativeGpa.toFixed(2) : '산정 불가'}, 취득 ${summary.earnedCredits}학점, C+ 이하 재수강 후보 ${summary.retakeCandidates.length}과목입니다.`
+      : '현재 MY 단잇에 등록된 개인 성적은 없으며, 단국대 공식 학칙 기준으로 맞춤 해결 절차를 안내합니다.';
 
-  if (/학사\s*경고|제적\s*걱정|평점\s*1\.75/.test(q)) {
+  if (/학사\s*경고|제적\s*걱정|평점\s*1\.5/.test(q)) {
     return {
       topic: 'academic_warning',
       title: '학사경고 예방 및 성적 회복 해결 플랜',
+      conclusion:
+        '일반 학부생 학사경고 기준은 해당 학기 평점 1.5 미만 또는 2과목 이상·6학점 이상 과락입니다. 먼저 포털 학적부에서 누적 경고 횟수를 확인하고, 다음 학기 수강 부담 축소와 필수 상담·학습역량강화프로그램 이수를 준비하세요.',
       situationAnalysis: situationPrefix,
-      regulationIds: ['DKU-2-1-2-ARTICLE-8', 'DKU-2-1-1-ARTICLE-43', 'DKU-2-1-2-ARTICLE-7'],
+      regulationIds: ['DKU-2-1-1-ARTICLE-27', 'DKU-2-1-1-ARTICLE-26', 'DKU-2-1-2-ARTICLE-7'],
       applicableConditions: [
-        '정규 학기 평점평균 1.75 미만 시 학사경고 대상이 될 수 있으며, 누적 횟수에 따라 제적 기준이 적용됩니다.',
-        'C+ 이하 과목은 한 학기 최대 6학점, 최고 A(4.0) 상한으로 재수강할 수 있습니다.',
+        '학칙 제27조: ① 해당 학기 평점평균 1.5 미만, ② 2과목 이상 과락 및 동시에 6학점 이상 과락, ③ 재학 중 수강신청 미실시 (의·치·약대 별도 유급 규정, 수업연한 초과자 별도 기준).',
+        '학칙 제26조: 재학 중 연속 3회 학사경고(학사경고 제적자 재입학 후 2회) 시 제적 사유.',
+        '학사경고 시 지도교수 상담 및 교수학습개발센터 학습능력진단평가·프로그램 이수 필수(미이행 시 다음 학기 수강신청 제한 가능).',
       ],
       optionComparison: [
         {
           option: '수강 부담 축소 + 핵심 재수강',
-          benefit: '과목 수 축소로 다음 학기 평점 1.75 이상 안정 확보',
-          risk: '취득학점 증가 속도 완만',
+          benefit: '과목 수 축소로 평점 1.5 이상 및 과락 방지 확보',
+          risk: '취득학점 증가 속도 완만 (과거 학사경고 이력은 재수강으로 자동 삭제되지 않음)',
         },
         {
           option: '일반휴학 후 재정비',
@@ -593,9 +855,13 @@ export function buildAcademicAdminPlan(params: {
           risk: '졸업 시점 1학기 이상 순연',
         },
       ],
-      requiredDocuments: ['포털 학적·성적 조회 내역', '지도교수 상담 또는 학습지원 프로그램 신청서(해당 시)'],
-      departmentContact: '단국대학교 교무처 학사팀 및 소속 학과 사무실 (포털 웹정보시스템)',
-      suggestedSchedulePrompt: '다음 학기 수강신청 마감일을 개인 일정으로 등록해 둘까요? 예: "2026-08-20 수강신청 마감 개인 일정 등록해줘"',
+      requiredDocuments: [
+        '포털 학적·성적 조회 내역',
+        '지도교수 상담 결과 등록 및 교수학습개발센터 진단평가 신청',
+      ],
+      departmentContact: '단국대학교 교무처 학사팀 · 교수학습개발센터 · 소속 학과 사무실',
+      suggestedSchedulePrompt:
+        '단국대 공식 학사일정에서 다음 학기 수강신청·상담 기한을 확인한 뒤, 채팅창에 "YYYY-MM-DD 수강신청 마감 일정 등록해줘"처럼 입력해 개인 일정으로 관리할 수 있습니다.',
     };
   }
 
@@ -603,6 +869,8 @@ export function buildAcademicAdminPlan(params: {
     return {
       topic: 'graduation_deferral',
       title: '졸업유예 · 초과학기 · 재수강 의사결정 플랜',
+      conclusion:
+        '학사학위취득유예 상태에서는 재수강과 학점포기 모두 불가합니다. 평점 개선이 필요하다면 유예 전 마지막 학기에 재수강을 먼저 완료한 뒤 유예를 신청해야 합니다.',
       situationAnalysis: situationPrefix,
       regulationIds: ['DKU-2-1-2-ARTICLE-53-2', 'DKU-2-1-2-ARTICLE-7', 'DKU-2-1-2-ARTICLE-7-3'],
       applicableConditions: [
@@ -623,7 +891,8 @@ export function buildAcademicAdminPlan(params: {
       ],
       requiredDocuments: ['포털 졸업자가진단 결과 확인', '학사학위취득유예 신청서(웹정보시스템 온라인 신청)'],
       departmentContact: '교무처 학사팀 / 소속 단과대학 교학행정팀',
-      suggestedSchedulePrompt: '졸업유예 신청 마감일을 MY 단잇 일정에 등록해 둘까요? 예: "2026-07-15 졸업유예 신청 개인 일정 등록해줘"',
+      suggestedSchedulePrompt:
+        '단국대 포털 학사공지에서 이번 학기 학사학위취득유예 신청 마감일을 확인하신 뒤, 채팅창에서 해당 날짜로 개인 일정을 등록해 두세요.',
     };
   }
 
@@ -631,6 +900,8 @@ export function buildAcademicAdminPlan(params: {
     return {
       topic: 'leave_return',
       title: '휴학 · 복학 학사행정 해결 플랜',
+      conclusion:
+        '일반휴학은 포털 온라인으로 신청하되 통산 기간·횟수 제한을 확인해야 하며, 군입대·질병 등 특별휴학은 증빙서류를 준비해 일반휴학 기간 차감을 피할 수 있습니다.',
       situationAnalysis: situationPrefix,
       regulationIds: ['DKU-2-1-1-ARTICLE-22', 'DKU-2-1-1-ARTICLE-24'],
       applicableConditions: [
@@ -651,7 +922,8 @@ export function buildAcademicAdminPlan(params: {
       ],
       requiredDocuments: ['포털 온라인 휴학/복학 신청', '군입대: 입영통지서 / 전역증(복학 시)', '질병: 의료기관 진단서'],
       departmentContact: '소속 단과대학 교학행정팀 및 교무처 학사팀',
-      suggestedSchedulePrompt: '휴학·복학 신청 마감일을 일정에 등록해 둘까요? 예: "2026-08-10 복학 신청 마감 개인 일정 등록해줘"',
+      suggestedSchedulePrompt:
+        '단국대 공식 학사일정에서 휴학·복학 신청 기간을 확인하신 뒤, 채팅창에 원하시는 마감일을 입력해 개인 일정으로 등록할 수 있습니다.',
     };
   }
 

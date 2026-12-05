@@ -117,8 +117,9 @@ export function MyDanitPage({
   onOpenArticle,
 }: MyDanitPageProps) {
   const [tab, setTab] = useState<SubTab>('grades');
-  const [strategyMaxCredits, setStrategyMaxCredits] = useState(18);
+  const [strategyMaxCredits, setStrategyMaxCredits] = useState(19);
   const [strategyNewGrade, setStrategyNewGrade] = useState<Exclude<LetterGrade, 'P' | 'NP'>>('A');
+  const [strategyGradDeferred, setStrategyGradDeferred] = useState(false);
 
   // Add course form state
   const [year, setYear] = useState(2026);
@@ -974,6 +975,7 @@ export function MyDanitPage({
           profile: snapshot.profile,
           maxSemesterCredits: strategyMaxCredits,
           assumedNewGrade: strategyNewGrade,
+          isGraduationDeferred: strategyGradDeferred,
         });
         const badgeStyle: Record<HealthCheckStatus, string> = {
           충족: 'bg-emerald-100 text-emerald-800',
@@ -1062,9 +1064,9 @@ export function MyDanitPage({
                       onChange={(e) => setStrategyMaxCredits(Number(e.target.value))}
                       className="rounded-lg border border-[var(--border)] bg-white px-2 py-1 font-bold text-[var(--primary)]"
                     >
-                      {[12, 15, 18, 21].map((cr) => (
+                      {[12, 15, 18, 19, 21, 22].map((cr) => (
                         <option key={cr} value={cr}>
-                          {cr}학점
+                          {cr}학점{cr === 19 ? ' (일반 상한)' : ''}
                         </option>
                       ))}
                     </select>
@@ -1078,12 +1080,20 @@ export function MyDanitPage({
                       }
                       className="rounded-lg border border-[var(--border)] bg-white px-2 py-1 font-bold text-[var(--primary)]"
                     >
-                      {(['A+', 'A', 'B+', 'B', 'C+'] as const).map((g) => (
+                      {(['A+', 'A', 'B+', 'B', 'C+', 'F'] as const).map((g) => (
                         <option key={g} value={g}>
                           {g}
                         </option>
                       ))}
                     </select>
+                  </label>
+                  <label className="flex items-center gap-1 text-[12px] font-semibold text-[var(--text-secondary)]">
+                    <input
+                      type="checkbox"
+                      checked={strategyGradDeferred}
+                      onChange={(e) => setStrategyGradDeferred(e.target.checked)}
+                    />
+                    졸업유예(재수강 불가)
                   </label>
                 </div>
               </div>

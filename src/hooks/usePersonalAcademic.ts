@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computePersonalAcademicSummary } from '../services/personal/academicMetrics';
+import { createDemoStudentSnapshot } from '../services/personal/demoData';
 import type { PersonalAgentController } from '../services/personal/personalAgent';
 import {
   createEmptySnapshot,
   defaultPersonalRepo,
+  MemoryStorageBackend,
+  PersonalAcademicRepository,
 } from '../services/personal/personalDb';
 import type {
+  NoticeSubmissionState,
   PersonalAcademicProfile,
   PersonalAcademicSnapshot,
   PersonalCourseRecord,
@@ -18,19 +22,36 @@ export function usePersonalAcademic() {
   const [snapshot, setSnapshot] = useState<PersonalAcademicSnapshot>(createEmptySnapshot);
   const [loaded, setLoaded] = useState(false);
   const [storageError, setStorageError] = useState<string | null>(null);
-  const agentRef = useRef<PersonalAgentController | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
+
+  const realAgentRef = useRef<PersonalAgentController | null>(null);
+  const demoRepoRef = useRef<PersonalAcademicRepository | null>(null);
+  const demoAgentRef = useRef<PersonalAgentController | null>(null);
+
+  const getActiveRepo = useCallback((): PersonalAcademicRepository => {
+    if (isDemoMode && demoRepoRef.current) {
+      return demoRepoRef.current;
+    }
+    return defaultPersonalRepo;
+  }, [isDemoMode]);
 
   const getAgent = useCallback(async (): Promise<PersonalAgentController> => {
-    if (!agentRef.current) {
-      const mod = await import('../services/personal/personalAgent');
-      agentRef.current = new mod.PersonalAgentController(defaultPersonalRepo);
+    const mod = await import('../services/personal/personalAgent');
+    if (isDemoMode && demoRepoRef.current) {
+      if (!demoAgentRef.current) {
+        demoAgentRef.current = new mod.PersonalAgentController(demoRepoRef.current);
+      }
+      return demoAgentRef.current;
     }
-    return agentRef.current;
-  }, []);
+    if (!realAgentRef.current) {
+      realAgentRef.current = new mod.PersonalAgentController(defaultPersonalRepo);
+    }
+    return realAgentRef.current;
+  }, [isDemoMode]);
 
   const refresh = useCallback(async () => {
     try {
-      const snap = await defaultPersonalRepo.loadSnapshot();
+      const snap = await getActiveRepo().loadSnapshot();
       setSnapshot(snap);
       setStorageError(null);
     } catch (err) {
@@ -38,11 +59,31 @@ export function usePersonalAcademic() {
     } finally {
       setLoaded(true);
     }
-  }, []);
+  }, [getActiveRepo]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const enterDemoMode = useCallback(async () => {
+    const memBackend = new MemoryStorageBackend();
+    const demoSnap = createDemoStudentSnapshot();
+    await memBackend.write(demoSnap);
+    demoRepoRef.current = new PersonalAcademicRepository(memBackend);
+    demoAgentRef.current = null;
+    setIsDemoMode(true);
+    setSnapshot(demoSnap);
+    setStorageError(null);
+  }, []);
+
+  const exitDemoMode = useCallback(async () => {
+    demoRepoRef.current = null;
+    demoAgentRef.current = null;
+    setIsDemoMode(false);
+    const realSnap = await defaultPersonalRepo.loadSnapshot();
+    setSnapshot(realSnap);
+    setStorageError(null);
+  }, []);
 
   const summary = useMemo(
     () => computePersonalAcademicSummary(snapshot.courses, snapshot.profile),
@@ -51,11 +92,11 @@ export function usePersonalAcademic() {
 
   const addCourses = useCallback(
     async (inputs: Array<Omit<PersonalCourseRecord, 'id' | 'createdAt' | 'updatedAt'>>) => {
-      const res = await defaultPersonalRepo.addCourses(inputs, { skipDuplicates: true });
+      const res = await getActiveRepo().addCourses(inputs, { skipDuplicates: true });
       setSnapshot(res.snapshot);
       return res;
     },
-    []
+    [getActiveRepo]
   );
 
   const updateCourse = useCallback(
@@ -68,70 +109,96 @@ export function usePersonalAcademic() {
         >
       >
     ) => {
-      const res = await defaultPersonalRepo.updateCourse(id, patch);
+      const res = await getActiveRepo().updateCourse(id, patch);
       setSnapshot(res.snapshot);
       return res;
     },
-    []
+    [getActiveRepo]
   );
 
-  const deleteCourse = useCallback(async (id: string) => {
-    const res = await defaultPersonalRepo.deleteCourse(id);
-    setSnapshot(res.snapshot);
-    return res;
-  }, []);
+  const deleteCourse = useCallback(
+    async (id: string) => {
+      const res = await getActiveRepo().deleteCourse(id);
+      setSnapshot(res.snapshot);
+      return res;
+    },
+    [getActiveRepo]
+  );
 
   const updateProfile = useCallback(
     async (patch: Partial<Omit<PersonalAcademicProfile, 'updatedAt'>>) => {
-      const next = await defaultPersonalRepo.updateProfile(patch);
+      const next = await getActiveRepo().updateProfile(patch);
       setSnapshot(next);
     },
-    []
+    [getActiveRepo]
   );
 
-  const addTimetableEntry = useCallback(async (entry: Omit<TimetableEntry, 'id'>) => {
-    const res = await defaultPersonalRepo.addTimetableEntry(entry);
-    setSnapshot(res.snapshot);
-    return res;
-  }, []);
+  const setNoticeState = useCallback(
+    async (noticeId: string, state: NoticeSubmissionState) => {
+      const next = await getActiveRepo().setNoticeState(noticeId, state);
+      setSnapshot(next);
+    },
+    [getActiveRepo]
+  );
 
-  const deleteTimetableEntry = useCallback(async (id: string) => {
-    const next = await defaultPersonalRepo.deleteTimetableEntry(id);
-    setSnapshot(next);
-  }, []);
+  const addTimetableEntry = useCallback(
+    async (entry: Omit<TimetableEntry, 'id'>) => {
+      const res = await getActiveRepo().addTimetableEntry(entry);
+      setSnapshot(res.snapshot);
+      return res;
+    },
+    [getActiveRepo]
+  );
 
-  const addTask = useCallback(async (task: Omit<PersonalTaskItem, 'id' | 'createdAt'>) => {
-    const res = await defaultPersonalRepo.addTask(task);
-    setSnapshot(res.snapshot);
-    return res;
-  }, []);
+  const deleteTimetableEntry = useCallback(
+    async (id: string) => {
+      const next = await getActiveRepo().deleteTimetableEntry(id);
+      setSnapshot(next);
+    },
+    [getActiveRepo]
+  );
 
-  const toggleTask = useCallback(async (id: string) => {
-    const next = await defaultPersonalRepo.toggleTask(id);
-    setSnapshot(next);
-  }, []);
+  const addTask = useCallback(
+    async (task: Omit<PersonalTaskItem, 'id' | 'createdAt'>) => {
+      const res = await getActiveRepo().addTask(task);
+      setSnapshot(res.snapshot);
+      return res;
+    },
+    [getActiveRepo]
+  );
 
-  const deleteTask = useCallback(async (id: string) => {
-    const next = await defaultPersonalRepo.deleteTask(id);
-    setSnapshot(next);
-  }, []);
+  const toggleTask = useCallback(
+    async (id: string) => {
+      const next = await getActiveRepo().toggleTask(id);
+      setSnapshot(next);
+    },
+    [getActiveRepo]
+  );
+
+  const deleteTask = useCallback(
+    async (id: string) => {
+      const next = await getActiveRepo().deleteTask(id);
+      setSnapshot(next);
+    },
+    [getActiveRepo]
+  );
 
   const clearGradesOnly = useCallback(async () => {
-    const next = await defaultPersonalRepo.clearGradesOnly();
+    const next = await getActiveRepo().clearGradesOnly();
     setSnapshot(next);
-  }, []);
+  }, [getActiveRepo]);
 
   const clearAllPersonalData = useCallback(async () => {
-    const next = await defaultPersonalRepo.clearAllPersonalData();
+    const next = await getActiveRepo().clearAllPersonalData();
     setSnapshot(next);
-  }, []);
+  }, [getActiveRepo]);
 
   const restoreSnapshot = useCallback(
     async (incoming: PersonalAcademicSnapshot, mode: 'merge' | 'replace') => {
-      const next = await defaultPersonalRepo.restoreSnapshot(incoming, mode);
+      const next = await getActiveRepo().restoreSnapshot(incoming, mode);
       setSnapshot(next);
     },
-    []
+    [getActiveRepo]
   );
 
   const tryHandlePersonalChatTurn = useCallback(
@@ -158,11 +225,7 @@ export function usePersonalAcademic() {
     ): Promise<StructuredAnswer | null> => {
       try {
         const agent = await getAgent();
-        const ans = await agent.confirmPendingMutation(
-          conversationId,
-          scope,
-          mutationId
-        );
+        const ans = await agent.confirmPendingMutation(conversationId, scope, mutationId);
         if (ans) {
           await refresh();
         }
@@ -182,24 +245,33 @@ export function usePersonalAcademic() {
       scope: AudienceScope,
       mutationId?: string
     ): StructuredAnswer | null => {
-      return agentRef.current?.cancelPendingMutation(conversationId, scope, mutationId) ?? null;
+      const activeAgent = isDemoMode ? demoAgentRef.current : realAgentRef.current;
+      return activeAgent?.cancelPendingMutation(conversationId, scope, mutationId) ?? null;
+    },
+    [isDemoMode]
+  );
+
+  const clearChatMutationSession = useCallback(
+    (conversationId: string) => {
+      realAgentRef.current?.clearSession(conversationId);
+      demoAgentRef.current?.clearSession(conversationId);
     },
     []
   );
 
-  const clearChatMutationSession = useCallback((conversationId: string) => {
-    agentRef.current?.clearSession(conversationId);
-  }, []);
-
   return {
     loaded,
     storageError,
+    isDemoMode,
     snapshot,
     summary,
+    enterDemoMode,
+    exitDemoMode,
     addCourses,
     updateCourse,
     deleteCourse,
     updateProfile,
+    setNoticeState,
     addTimetableEntry,
     deleteTimetableEntry,
     addTask,

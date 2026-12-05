@@ -1,4 +1,5 @@
 import type {
+  NoticeSubmissionState,
   PersonalAcademicProfile,
   PersonalAcademicSnapshot,
   PersonalChangeLogEntry,
@@ -28,6 +29,7 @@ export function createEmptySnapshot(): PersonalAcademicSnapshot {
     courses: [],
     timetable: [],
     tasks: [],
+    noticeStates: {},
     auditLog: [],
   };
 }
@@ -333,6 +335,22 @@ export class PersonalAcademicRepository {
         ...snap,
         profile: { ...snap.profile, ...patch, updatedAt: Date.now() },
         auditLog: this.appendLog(snap, 'update', 'profile', '학사 목표 프로필 업데이트'),
+      };
+      await this.backend.write(next);
+      return next;
+    });
+  }
+
+  public async setNoticeState(
+    noticeId: string,
+    state: NoticeSubmissionState
+  ): Promise<PersonalAcademicSnapshot> {
+    return this.enqueueWrite(async () => {
+      const snap = await this.loadSnapshot();
+      const next: PersonalAcademicSnapshot = {
+        ...snap,
+        noticeStates: { ...(snap.noticeStates ?? {}), [noticeId]: state },
+        auditLog: this.appendLog(snap, 'update', 'profile', `공지 상태 변경 (${noticeId}: ${state})`),
       };
       await this.backend.write(next);
       return next;
