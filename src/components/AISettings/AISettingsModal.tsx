@@ -248,6 +248,9 @@ export function AISettingsModal({
               <div className="mt-2.5 space-y-2 rounded-xl bg-[#f5f7fa] p-3 text-[12px] text-[#475569]">
                 <p>WebGPU 상태: {capability?.reason ?? '확인 중…'}</p>
                 <p>활성 모델 ID: {progress.activeModelId ?? '없음 (Fast Mode)'}</p>
+                {progress.errorDetail && (
+                  <p className="break-all text-rose-700">진단 오류 로그: {progress.errorDetail}</p>
+                )}
                 {capability?.storageAvailableMB != null && (
                   <p>
                     브라우저 가용 저장공간(추정): 약 {capability.storageAvailableMB.toLocaleString()}
@@ -273,7 +276,7 @@ export function AISettingsModal({
                       생성 취소
                     </button>
                   )}
-                  {LOCAL_MODEL_REGISTRY.slice(0, 2).map((m) => (
+                  {LOCAL_MODEL_REGISTRY.map((m) => (
                     <button
                       key={m.id}
                       type="button"

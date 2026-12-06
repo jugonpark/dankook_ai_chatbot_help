@@ -7,7 +7,7 @@ import type {
 } from '../../types/conversation';
 import type { LifeItem, LifeSearchHit } from '../../types/life';
 import type { Article, StructuredAnswer, TableRecord } from '../../types/regulation';
-import { VERIFIED_DEPARTMENT_NOTICES, type VerifiedDepartmentNotice } from '../personal/noticeEngine';
+import { VERIFIED_DEPARTMENT_NOTICES, buildNoticeEvidence, getNoticeWindowStatus, type VerifiedDepartmentNotice } from '../personal/noticeEngine';
 
 export interface SelectedEvidenceBundle {
   primarySourceType: 'regulation' | 'life' | 'notice' | 'mixed' | 'none';
@@ -42,6 +42,14 @@ function matchVerifiedNotices(query: string, understanding: QueryUnderstandingRe
   const matched: VerifiedDepartmentNotice[] = [];
 
   for (const n of VERIFIED_DEPARTMENT_NOTICES) {
+    if (understanding.entities.studentType === 'graduate') continue;
+    const isExpiredOrNotStarted = getNoticeWindowStatus(n) !== 'open';
+    const isEnglishCreditPolicyQuestion =
+      n.id === 'notice-eee-english-exemption' &&
+      /졸업\s*학점|취득\s*학점|채워|학점\s*인정/.test(q);
+    if (isExpiredOrNotStarted && !isEnglishCreditPolicyQuestion) continue;
+    if (n.id === 'notice-eee-abeek-waiver' && understanding.entities.collegeOrDept &&
+      !/전자전기/.test(understanding.entities.collegeOrDept)) continue;
     if (
       n.id === 'notice-eee-english-exemption' &&
       /영어\s*(?:교과|과목)?\s*면제|공통교양\s*영어/.test(q)
@@ -94,13 +102,14 @@ export function selectFineGrainedEvidence(params: {
   // 2. Match verified department notices
   const matchedNotices = matchVerifiedNotices(understanding.originalQuery, understanding);
   for (const n of matchedNotices) {
-    const noticeText = `${n.title}. ${n.summary} 제출경로: ${n.submissionPath}. 기간: ${n.deadlineLabel}. 주의: ${n.caveats.join(' ')} 제외: ${n.exclusions.join(' ')}`;
+    const noticeEvidence = buildNoticeEvidence(n);
     units.push({
       id: `NOTICE:${n.id}`,
       kind: 'notice',
       sourceLabel: `${n.department} 공지 (${n.shortTitle})`,
       noticeId: n.id,
-      text: noticeText,
+      noticePolicyOnly: noticeEvidence.policyOnly,
+      text: noticeEvidence.text,
       relevanceScore: 0.95,
       matchedFacts: understanding.requestedFacts.slice(),
     });
@@ -108,6 +117,17 @@ export function selectFineGrainedEvidence(params: {
 
   // 3. Collect campus life items (and expand student_benefit catalog for general benefit inquiries)
   let selectedLifeItems: LifeSearchHit[] = [...(rawAnswer.lifeItems ?? [])];
+  const qLower = understanding.normalizedQuery.toLowerCase();
+
+  // P0-5: Never treat word overlap alone (e.g. "노트북" in MATLAB install guide) as direct rental/loan evidence!
+  const asksEquipmentRental = /(?:빌리|대여|대출|렌탈)/.test(understanding.originalQuery);
+  if (asksEquipmentRental) {
+    selectedLifeItems = selectedLifeItems.filter(({ item }) => {
+      const txt = `${item.title} ${item.summary} ${item.keywords.join(' ')}`;
+      return /(?:빌리|대여|대출|렌탈)/.test(txt);
+    });
+  }
+
   const isGeneralBenefitRequest =
     understanding.topics.includes('student_benefit') &&
     /학교\s*혜택|학생\s*혜택|나에게\s*해당|받을\s*수\s*있는\s*혜택/.test(understanding.originalQuery) &&
@@ -130,6 +150,17 @@ export function selectFineGrainedEvidence(params: {
       }));
     if (benefitItems.length > 0) {
       selectedLifeItems = benefitItems;
+    }
+  } else if (!isGeneralBenefitRequest && selectedLifeItems.length > 1) {
+    // Prune unrelated secondary life cards (e.g., MATLAB/CAREER/SPSS/ICERT when user asked specifically about Excel/MS365)
+    const directMatches = selectedLifeItems.filter(({ item }) => {
+      const matchesKeyword =
+        item.keywords.some((k) => qLower.includes(k.toLowerCase())) ||
+        item.synonyms.some((s) => qLower.includes(s.toLowerCase()));
+      return matchesKeyword;
+    });
+    if (directMatches.length > 0) {
+      selectedLifeItems = directMatches.slice(0, 1);
     }
   }
 
@@ -155,6 +186,16 @@ export function selectFineGrainedEvidence(params: {
       relevanceScore: Math.min(0.98, 0.55 + overlapScore(queryTokens, itemText) * 0.45),
       matchedFacts: [],
     });
+  }
+
+  // Also prune irrelevant regulation articles on equipment rental queries if no article mentions rental/loan
+  if (asksEquipmentRental) {
+    for (let i = candidateArticles.length - 1; i >= 0; i--) {
+      const a = candidateArticles[i];
+      if (!/(?:빌리|대여|대출|렌탈|노트북)/.test(`${a.article_title} ${a.summary} ${a.display_text}`)) {
+        candidateArticles.splice(i, 1);
+      }
+    }
   }
 
   // 4. Score candidate articles & extract paragraph + table_row units
@@ -196,6 +237,17 @@ export function selectFineGrainedEvidence(params: {
       if (understanding.explicitConstraints.some((c) => /A\+|C\+/.test(c))) {
         directScore += 0.35;
       }
+    }
+
+    // F07: Graduate base semester credit limit ("학기당 수강학점은 몇 학점이야?") -> prefer Art.29 (base 9cr/6cr)
+    // over Art.7 (dept-specific +6/+3 exceptions) unless user explicitly asks about an exception dept/program!
+    if (
+      understanding.topics.includes('course_credits') &&
+      (understanding.entities.studentType === 'graduate' || rawAnswer.scope === 'graduate') &&
+      !/언어병리|스마트융합|외국인|한국어|연계과정|추가\s*취득|예외/.test(understanding.originalQuery)
+    ) {
+      if (art.id === 'DKU-2-1-3-ARTICLE-29') directScore += 0.45;
+      if (art.id === 'DKU-2-1-4-ARTICLE-7') directScore -= 0.25;
     }
 
     scoredArticles.push({ article: art, directAnswerScore: directScore });
@@ -315,12 +367,24 @@ export function selectFineGrainedEvidence(params: {
     .sort((a, b) => b.relevanceScore - a.relevanceScore)
     .slice(0, 8);
 
-  // 6. Evidence Sufficiency Check per requestedFact
+  // 6. Evidence Sufficiency Check per requestedFact (never accept mere word overlap without factual match)
   const factChecks: FactSupportItem[] = understanding.requestedFacts.map((fact) => {
     const matchingUnits = filteredUnits.filter((u) => {
       const t = u.text.toLowerCase();
-      if (fact.includes('신청 기한')) return /이내|기한|기간|까지|\d+일/.test(t);
-      if (fact.includes('신청 경로')) return /포털|교·강사|교강사|승인|제출|학과|클라우드|cloudlink|it4u/.test(t);
+      if (fact.includes('수료 신청 기한')) {
+        return /수료/.test(t) && /(?:신청\s*기한|신청\s*기간|\d+월|\d+일\s*이내)/.test(t);
+      }
+      if (fact.includes('졸업요건')) {
+        return /졸업요구학점|졸업논문|130학점|졸업요건/.test(t);
+      }
+      if (fact.includes('대여')) {
+        return /(?:빌리|대여|대출|렌탈)/.test(t);
+      }
+      if (fact.includes('신청 기한')) {
+        if (matchedNotices.length > 0) return u.kind === 'notice' && !u.noticePolicyOnly && /기간|기한|까지/.test(t);
+        return /이내|기한|기간|까지|\d+일/.test(t);
+      }
+      if (fact.includes('신청 경로')) return /포털|웹정보|교·강사|교강사|승인|제출|학과|클라우드|cloudlink|it4u/.test(t);
       if (fact.includes('증빙서류')) return /진단서|영수증|입원확인서|진료확인서|증빙|서류/.test(t);
       if (fact.includes('A+')) return /최대\s*a|a\s*이하|a0/.test(t);
       if (fact.includes('C+')) return /c\+\s*이하|c\+/.test(t);
@@ -330,7 +394,8 @@ export function selectFineGrainedEvidence(params: {
       if (fact.includes('졸업유예자')) return /유예/.test(t);
       if (fact.includes('영어교과 면제')) return /pass|학점|면제/.test(t);
       if (fact.includes('혜택') || fact.includes('무료')) return /무료|지원|microsoft|matlab|spss|혜택/.test(t);
-      return u.relevanceScore >= 0.35;
+      // Generic facts still need topical text overlap; rank alone never proves a claim.
+      return u.relevanceScore >= 0.35 && overlapScore(queryTokens, u.text) >= 0.15;
     });
 
     if (matchingUnits.length > 0) {

@@ -263,6 +263,19 @@ export function buildSourceAnswer(
   state: DialogueState
 ): StructuredAnswer {
   const prev = state.lastRetrievedArticles[0];
+  if (!prev) {
+    const sources = state.lastAnswerSources ?? [];
+    return {
+      ...buildGreetingAnswer(query, scope),
+      coreAnswer: sources.length
+        ? `직전 답변의 공식 출처: ${sources.map(s => `${s.label} — ${s.url}`).join('\n')}`
+        : '직전 답변에는 확인된 공식 출처가 없습니다. 확인할 제도나 서비스 이름을 알려주세요.',
+      audienceLabel: '직전 답변 출처',
+      officialSourceUrl: sources[0]?.url ?? OFFICIAL_URL,
+      isGrounded: sources.length > 0,
+      suggestedQuestions: [],
+    };
+  }
   return {
     query,
     scope,
@@ -270,7 +283,7 @@ export function buildSourceAnswer(
     confidence: 'high',
     latencyMs: 1,
     isGrounded: true,
-    coreAnswer: `직전 답변의 공식 근거는 「${prev.regulation_name} (${prev.regulation_id})」 ${prev.article_number}(${prev.article_title})이며, 개정일은 ${prev.revision_date} (원문 p.${prev.source_locator.page_start})입니다. 아래 '조항 원문 펼치기'에서 전체 원문을 바로 확인하실 수 있습니다.`,
+    coreAnswer: `직전 답변의 공식 근거는 「${prev.regulation_name} (${prev.regulation_id})」 ${prev.article_number}(${prev.article_title})이며, 개정일은 ${prev.revision_date} (원문 p.${prev.source_locator.page_start})입니다. 아래 '조항 원문 펼치기'에서 전체 원문을 바로 확인하실 수 있습니다.${(state.lastAnswerSources ?? []).filter(s => s.kind !== 'regulation').map(s => `\n함께 사용한 출처: ${s.label} — ${s.url}`).join('')}`,
     audienceLabel: prev.audience === 'undergraduate' ? '학부 규정 원문 근거' : '대학원 규정 원문 근거',
     needsScopeClarification: false,
     conditions: prev.conditions,

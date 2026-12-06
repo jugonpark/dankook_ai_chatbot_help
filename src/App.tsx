@@ -10,6 +10,7 @@ import { useUserProfile } from './hooks/useUserProfile';
 import { ChatPage } from './pages/ChatPage';
 import type { UserProfile } from './types/life';
 import type { Article, AudienceScope, ChatMessage } from './types/regulation';
+import { getCompletedConversationHistory } from './services/conversation/contextMemory';
 
 // Code-split secondary pages & modals so initial load only downloads Chatbot-First core
 const AISettingsModal = lazy(() =>
@@ -65,6 +66,7 @@ export default function App() {
     modelProgress,
     search,
     resetConversation,
+    cancelSearch,
     retryLoadModel,
     recordRecentArticle,
   } = useRuleSearch();
@@ -98,6 +100,7 @@ export default function App() {
     unloadModel,
     clearModelCache,
     cancelGeneration,
+    understandQueryBeforeRetrieval,
     enhanceAnswer,
   } = useLocalLLM();
 
@@ -105,6 +108,7 @@ export default function App() {
 
   // Monotonic request token prevents stale LLM/search responses from leaking across new chats or mode switches
   const requestTokenRef = useRef(0);
+  const explicitScopeRef = useRef(false);
 
   const [scope, setScope] = useState<AudienceScope>(
     profile.role === 'graduate' ? 'graduate' : 'undergraduate'
@@ -117,6 +121,8 @@ export default function App() {
   const currentMessages = activeSession?.messages ?? [];
 
   const handleUpdateProfile = (patch: Partial<UserProfile>) => {
+    if (patch.role || patch.campus) handleCancelSearch();
+    if (patch.role) explicitScopeRef.current = true;
     updateProfile(patch);
     if (patch.role === 'graduate') setScope('graduate');
     else if (patch.role && patch.role !== 'alumni') setScope('undergraduate');
@@ -129,6 +135,8 @@ export default function App() {
 
   const handleSend = async (query: string, overrideScope?: AudienceScope) => {
     const activeScope = overrideScope ?? scope;
+    const scopeOverride = overrideScope !== undefined || explicitScopeRef.current;
+    explicitScopeRef.current = false;
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -162,23 +170,35 @@ export default function App() {
         return;
       }
 
+      const completedMessages = getCompletedConversationHistory(currentMessages);
+      const recentUserQueries = completedMessages
+        .filter((m) => m.role === 'user')
+        .map((m) => m.text);
+
+      // P0-1: In Advanced AI mode, run Local LLM Query Understanding BEFORE retrieval (at most once)
+      const preUnderstanding = await understandQueryBeforeRetrieval(query, completedMessages.slice(-12));
+      if (requestTokenRef.current !== myToken) return;
+
       const phase4Answer = await search(query, activeScope, {
         conversationId: sessionIdAfterUser,
         role: profile.role,
         campus: profile.campus,
+        preUnderstanding,
+        history: completedMessages,
+        scopeOverride,
       });
       if (requestTokenRef.current !== myToken) return;
 
-      const recentUserQueries = currentMessages
-        .filter((m) => m.role === 'user')
-        .map((m) => m.text);
       const finalAnswer = await enhanceAnswer(
         query,
         phase4Answer,
         allArticleIds,
-        recentUserQueries
+        recentUserQueries,
+        completedMessages.slice(-12)
       );
       if (requestTokenRef.current !== myToken) return;
+
+      setScope(finalAnswer.conversationMeta?.persistentScope ?? finalAnswer.scope);
 
       if (finalAnswer.primaryArticle) {
         recordRecentArticle(finalAnswer.primaryArticle.id);
@@ -209,13 +229,23 @@ export default function App() {
     }
   };
 
-  const handleCancelSearch = () => {
+  const handleCancelSearch = (resetSessionMemory = false) => {
     requestTokenRef.current++;
     cancelGeneration();
     if (activeSessionId) {
+      if (resetSessionMemory) {
+        resetConversation(activeSessionId);
+      } else {
+        cancelSearch(activeSessionId, currentMessages);
+      }
       personal.clearChatMutationSession(activeSessionId);
     }
     setIsSearching(false);
+  };
+  const handleScopeChange = (next: AudienceScope) => {
+    handleCancelSearch(false);
+    explicitScopeRef.current = true;
+    setScope(next);
   };
 
   return (
@@ -232,16 +262,15 @@ export default function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
         onSelectTab={setActiveTab}
         onNewChat={() => {
-          requestTokenRef.current++;
-          cancelGeneration();
-          if (activeSessionId) {
-            resetConversation(activeSessionId);
-            personal.clearChatMutationSession(activeSessionId);
-          }
+          handleCancelSearch(true);
           startNewChat();
         }}
-        onSelectSession={selectSession}
+        onSelectSession={(id) => {
+          handleCancelSearch(false);
+          selectSession(id);
+        }}
         onDeleteSession={(id) => {
+          if (id === activeSessionId) handleCancelSearch(true);
           resetConversation(id);
           personal.clearChatMutationSession(id);
           deleteSession(id);
@@ -288,18 +317,20 @@ export default function App() {
               personalSummary={personal.summary}
               isDemoMode={personal.isDemoMode}
               onEnterDemoMode={() => {
+                handleCancelSearch();
                 startNewChat();
                 void personal.enterDemoMode();
               }}
               onExitDemoMode={() => {
+                handleCancelSearch();
                 startNewChat();
                 void personal.exitDemoMode();
               }}
               onSetNoticeState={(noticeId, st) => void personal.setNoticeState(noticeId, st)}
               onToggleFavorite={toggleFavorite}
-              onChangeScope={setScope}
+              onChangeScope={handleScopeChange}
               onSend={handleSend}
-              onCancel={handleCancelSearch}
+              onCancel={() => handleCancelSearch(false)}
               onOpenArticle={handleOpenArticle}
               onNavigateTab={setActiveTab}
               onOpenSettings={() => setSettingsOpen(true)}
@@ -529,8 +560,12 @@ export default function App() {
             sessionCount={sessions.length}
             onClose={() => setSettingsOpen(false)}
             onUpdateProfile={handleUpdateProfile}
-            onChangeScope={setScope}
-            onClearAllSessions={clearAllSessions}
+            onChangeScope={handleScopeChange}
+            onClearAllSessions={() => {
+              handleCancelSearch();
+              for (const session of sessions) { resetConversation(session.id); personal.clearChatMutationSession(session.id); }
+              clearAllSessions();
+            }}
           />
         )}
 
@@ -542,12 +577,12 @@ export default function App() {
             progress={llmProgress}
             onClose={() => setAiSettingsOpen(false)}
             onConfirmEnableMode={(mode) => {
-              requestTokenRef.current++;
+              handleCancelSearch();
               enableModeWithConsent(mode);
             }}
-            onUnloadModel={unloadModel}
-            onClearCache={clearModelCache}
-            onCancelGeneration={cancelGeneration}
+            onUnloadModel={() => {handleCancelSearch(); unloadModel();}}
+            onClearCache={(id) => {handleCancelSearch(); clearModelCache(id);}}
+            onCancelGeneration={handleCancelSearch}
             onOpenEvalLab={
               FEATURE_FLAGS.ENABLE_BROWSER_EVAL_LAB ? () => setEvalLabOpen(true) : undefined
             }

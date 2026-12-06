@@ -1,21 +1,21 @@
 {
-  "generatedAt": "2026-12-03T16:25:43.214Z",
-  "dataset": "data/evaluation/final_blind_52_queries.json (52 truly held-out blind queries)",
-  "note": "Single-pass blind evaluation on frozen pipeline. Zero rules or weights were adjusted using these queries.",
+  "generatedAt": "2026-12-06T01:54:32.454Z",
+  "dataset": "data/evaluation/final_blind_52_queries.json (52 previously held-out queries, now a regression set)",
+  "note": "Regression rerun after reliability changes. These queries and their failures have been inspected; this is not a new blind or single-pass evaluation.",
   "baseline_C_hybrid": {
     "summary": {
-      "overallTop1Rate": 90.38,
+      "overallTop1Rate": 92.31,
       "overallTop3Rate": 100,
-      "regulationTop1Rate": 87.8,
+      "regulationTop1Rate": 90.24,
       "regulationTop3Rate": 100,
       "regulationRecall5": 100,
-      "regulationMRR": 0.935,
+      "regulationMRR": 0.9472,
       "lifeTop1Rate": 100,
       "lifeTop3Rate": 100,
       "multiArticleAllExpectedRate": 100,
       "outOfScopeRefusalRate": 100,
-      "avgLatencyMs": 13.28,
-      "p95LatencyMs": 34.76
+      "avgLatencyMs": 28.26,
+      "p95LatencyMs": 111.54
     },
     "misses": []
   },
@@ -26,13 +26,13 @@
       "regulationTop1Rate": 87.8,
       "regulationTop3Rate": 100,
       "regulationRecall5": 100,
-      "regulationMRR": 0.935,
+      "regulationMRR": 0.939,
       "lifeTop1Rate": 100,
       "lifeTop3Rate": 100,
       "multiArticleAllExpectedRate": 100,
       "outOfScopeRefusalRate": 100,
-      "avgLatencyMs": 9.26,
-      "p95LatencyMs": 23.73
+      "avgLatencyMs": 20.04,
+      "p95LatencyMs": 52
     },
     "misses": []
   }

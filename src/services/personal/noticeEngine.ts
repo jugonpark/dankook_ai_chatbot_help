@@ -28,6 +28,36 @@ export interface VerifiedDepartmentNotice {
   supportsSubmissionToggle: boolean;
 }
 
+export type NoticeWindowStatus = 'open' | 'expired' | 'not_started';
+
+export function getNoticeWindowStatus(notice: VerifiedDepartmentNotice, now = Date.now()): NoticeWindowStatus {
+  if (now < Date.parse(notice.startKstIso)) return 'not_started';
+  return now > Date.parse(notice.endKstIso) ? 'expired' : 'open';
+}
+
+/** Policy-only evidence excludes semester-specific eligibility, deadlines and submission steps. */
+export function buildNoticeEvidence(notice: VerifiedDepartmentNotice, policyOnly = false, now = Date.now()) {
+  const status = getNoticeWindowStatus(notice, now);
+  const onlyPolicy = policyOnly || status !== 'open';
+  const periodStatus = status === 'expired' ? '신청이 마감된 과거 공지' : status === 'not_started' ? '신청 시작 전 공지' : '학점 처리 원칙만 선별한 공지';
+  const policy = notice.caveats.find(c => /취득학점.*부여되지|Pass.*학점/i.test(c)) ?? '';
+  return onlyPolicy
+    ? {
+        policyOnly: true,
+        text: `${periodStatus}${policy ? `에서 확인된 학점 처리 원칙: ${policy}` : '입니다.'} 최신 신청 일정·자격·신청 경로는 확인되지 않았습니다.`,
+        conditions: [] as string[],
+        exceptions: ['과거 공지의 학점 처리 원칙이며 최신 신청 일정과 자격은 별도 확인이 필요합니다.'],
+        revisionLabel: `${periodStatus}의 학점 원칙 / 검수 ${notice.verifiedAt}`,
+      }
+    : {
+        policyOnly: false,
+        text: `${notice.title}. ${notice.summary} 제출경로: ${notice.submissionPath}. 기간: ${notice.deadlineLabel}. 주의: ${notice.caveats.join(' ')} 제외: ${notice.exclusions.join(' ')}`,
+        conditions: [`기간: ${notice.deadlineLabel}`, `경로: ${notice.submissionPath}`],
+        exceptions: notice.exclusions,
+        revisionLabel: `검수 ${notice.verifiedAt} / 마감 ${notice.deadlineIso}`,
+      };
+}
+
 export interface EvaluatedNoticeAction {
   notice: VerifiedDepartmentNotice;
   status: NoticeActionStatus;

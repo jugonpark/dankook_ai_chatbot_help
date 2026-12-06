@@ -81,10 +81,13 @@ export class LifeSearchEngine {
     const terms = Array.from(new Set(tokenize(trimmed).filter((t) => !LIFE_STOPWORDS.has(t))));
     const qNgrams = charNgrams(trimmed, 2);
     const N = this.docs.length;
+    const current = (item: LifeItem) => item.review_status === 'verified' &&
+      (!item.expires_at || Date.now() <= Date.parse(`${item.expires_at}T23:59:59+09:00`));
 
     // 1. Lexical ranking
     const lexScores = new Map<string, number>();
     for (const doc of this.docs) {
+      if (!current(doc.item)) continue;
       if (
         options.campus &&
         options.campus !== 'both' &&
@@ -128,6 +131,7 @@ export class LifeSearchEngine {
         const id = this.embMeta.item_ids[i];
         const item = this.itemById.get(id);
         if (!item) continue;
+        if (!current(item)) continue;
         if (
           options.campus &&
           options.campus !== 'both' &&

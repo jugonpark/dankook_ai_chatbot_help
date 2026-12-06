@@ -1,13 +1,9 @@
-import { pipeline, env } from '@huggingface/transformers';
 import type { ModelProgress } from '../types/regulation';
 
 export const DEFAULT_MODEL_ID = 'Xenova/multilingual-e5-small';
 export const DEFAULT_DTYPE = 'q8';
 export const QUERY_PREFIX = 'query: ';
 
-// Configure Transformers.js for clean browser caching (Cache API / IndexedDB via browser cache)
-env.allowLocalModels = false;
-env.useBrowserCache = true;
 
 type ExtractorFn = (
   input: string | string[],
@@ -36,6 +32,9 @@ export class BrowserEmbeddingService {
     if (this.loadingPromise) return this.loadingPromise;
 
     this.loadingPromise = (async () => {
+      const { pipeline, env } = await import('@huggingface/transformers');
+      env.allowLocalModels = false;
+      env.useBrowserCache = true;
       onProgress?.({
         state: 'loading',
         progress: 5,

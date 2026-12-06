@@ -202,6 +202,7 @@ export interface StructuredAnswer {
   hits: RankedHit[];
   lifeItems?: LifeSearchHit[];
   conversationMeta?: ConversationMeta;
+  answerSources?: import('./conversation').AnswerSource[];
   localLLMMeta?: LocalLLMMeta;
   agentMeta?: AgentMeta;
   pendingPersonalMutation?: PendingCourseMutation;

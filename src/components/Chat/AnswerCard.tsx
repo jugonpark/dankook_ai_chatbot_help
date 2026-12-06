@@ -562,7 +562,15 @@ export function AnswerCard({
                 rel="noopener noreferrer"
                 className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#102e60] px-4 py-2 text-[13px] font-semibold text-white hover:bg-[#0b2247]"
               >
-                단국대 규정관리시스템 바로가기
+                {answer.officialSourceUrl.includes('it4u.dankook.ac.kr')
+                  ? 'IT4U 학생 맞춤정보 바로가기'
+                  : answer.officialSourceUrl.includes('icert.dankook.ac.kr')
+                    ? '인터넷 증명발급 바로가기'
+                    : answer.officialSourceUrl.includes('cms.dankook.ac.kr')
+                      ? '학과 공식 공지 바로가기'
+                      : answer.officialSourceUrl.includes('portal.dankook.ac.kr')
+                        ? '단국대 포털 바로가기'
+                        : '단국대 규정관리시스템 바로가기'}
                 <ExternalLink className="h-3.5 w-3.5" />
               </a>
             </div>
@@ -625,7 +633,12 @@ export function AnswerCard({
         )}
         {answer.localLLMMeta?.fallbackTriggered && answer.localLLMMeta.fallbackReason && (
           <p className="text-[12px] text-amber-800">
-            ⓘ {answer.localLLMMeta.fallbackReason}
+            ⓘ{' '}
+            {/GPU|device\s*lost|instance\s*reference|memory|oom/i.test(answer.localLLMMeta.fallbackReason)
+              ? '기기 GPU 자원 제약으로 로컬 AI 실행이 중단되어 공식 근거 기반 검수 답변으로 전환했어요.'
+              : /JSON|스키마|검증\s*실패|표현\s*품질|답변\s*적합성|실행\s*오류/i.test(answer.localLLMMeta.fallbackReason)
+                ? '로컬 AI 응답이 형식·근거 검증을 통과하지 못해 공식 근거 기반 검수 답변으로 안전하게 전환했어요.'
+                : answer.localLLMMeta.fallbackReason}
           </p>
         )}
       </div>

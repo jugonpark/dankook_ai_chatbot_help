@@ -120,6 +120,20 @@ export interface QueryUnderstandingResult {
   needsClarification: boolean;
   clarificationQuestion: string | null;
   source?: 'rule' | 'local-llm';
+  llmRewrittenQueries?: string[];
+  llmFallbackReason?: string;
+}
+
+export interface PreRetrievalLLMUnderstanding {
+  usedLLM: boolean;
+  intent?: ConversationIntent;
+  topics?: ConversationTopic[];
+  rewrittenQueries?: string[];
+  entities?: Partial<ExtractedEntities>;
+  missingSlots?: string[];
+  needsClarification?: boolean;
+  clarificationQuestion?: string | null;
+  fallbackReason?: string;
 }
 
 export type EvidenceUnitKind =
@@ -140,6 +154,7 @@ export interface EvidenceUnit {
   rowIndex?: number;
   lifeItemId?: string;
   noticeId?: string;
+  noticePolicyOnly?: boolean;
   text: string;
   relevanceScore: number;
   matchedFacts: string[];
@@ -175,9 +190,24 @@ export interface DialogueTurnSummary {
   topic: ConversationTopic | null;
   policyAction: DialoguePolicyAction;
   primaryArticleId: string | null;
+  assistantAnswer?: string;
+}
+
+export interface ConversationHistoryMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  answer?: import('./regulation').StructuredAnswer;
+}
+
+export interface AnswerSource {
+  kind: 'regulation' | 'life' | 'notice';
+  id: string;
+  label: string;
+  url: string;
 }
 
 export interface DialogueState {
+  lastTurnId?: string;
   conversationId: string;
   activeTopic: ConversationTopic | null;
   previousTopic: ConversationTopic | null;
@@ -198,6 +228,9 @@ export interface DialogueState {
   dialogueHistory: DialogueTurnSummary[];
   turnCount: number;
   pendingClarification: PendingClarification | null;
+  persistentEntities?: ExtractedEntities;
+  lastInputScope?: AudienceScope;
+  lastAnswerSources?: AnswerSource[];
 }
 
 export interface ComparisonTableData {
@@ -214,6 +247,7 @@ export interface CalculationResultData {
 }
 
 export interface ConversationMeta {
+  turnId?: string;
   conversationId: string;
   turnCount: number;
   intent: ConversationIntent;
@@ -231,4 +265,8 @@ export interface ConversationMeta {
   understanding?: QueryUnderstandingResult;
   evidenceUnits?: EvidenceUnit[];
   evidenceSufficiency?: EvidenceSufficiencyCheck;
+  persistentEntities?: ExtractedEntities;
+  pendingClarification?: PendingClarification | null;
+  lastInputScope?: AudienceScope;
+  persistentScope?: AudienceScope;
 }

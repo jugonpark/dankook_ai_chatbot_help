@@ -5,6 +5,7 @@ import type {
   ConversationTopic,
   DialogueState,
   ExtractedEntities,
+  PreRetrievalLLMUnderstanding,
   QueryUnderstandingResult,
   RequestedAnswerType,
 } from '../../types/conversation';
@@ -26,6 +27,8 @@ const COLLOQUIAL_NORMALIZATIONS: Array<[RegExp, string]> = [
   [/워드(?=\s|무료|쓸|사용)/g, 'Word Microsoft 365'],
   [/재수강(?:해서|하면|할)/g, '재수강'],
 ];
+
+const APPLICATION_SCHEDULE_RE = /(?:신청|접수)\s*(?:일정|날짜|일자|기간|기한)|언제.*(?:신청|접수)|(?:신청|접수).*언제/;
 
 export function normalizeColloquialQuery(query: string): string {
   let out = query.trim().replace(/\s+/g, ' ');
@@ -54,6 +57,8 @@ export function isReplyToPendingClarification(
   }
 
   const slot = state.pendingClarification.slotName;
+  if (slot === 'topic') return trimmed.length <= 24 && !/[?]|알려|어디|언제|가능|기준|방법/.test(trimmed) &&
+    (mentionedTopics.length > 0 || Object.keys(entities).length > 0 || /^(?:엑셀|MATLAB|네|아니요)/i.test(trimmed));
   if (slot === 'studentType') {
     return (
       Boolean(entities.studentType || entities.degreeType) ||
@@ -116,7 +121,7 @@ function inferRequestedAnswer(
     return 'procedure';
   }
   if (/어디서|어디로|어디에|제출처|장소|위치/.test(q)) return 'location';
-  if (/언제까지|기한|며칠\s*이내|마감|신청\s*기간/.test(q) || intent === 'deadline') return 'deadline';
+  if (/언제까지|기한|며칠\s*이내|마감|신청\s*기간/.test(q) || APPLICATION_SCHEDULE_RE.test(q) || intent === 'deadline') return 'deadline';
   if (/서류|증빙|진단서|영수증|준비물|필요한\s*것/.test(q) && !/가능해|가능하|되나요|돼요|될까|쓸\s*수/.test(q)) {
     return 'documents';
   }
@@ -157,8 +162,11 @@ function extractRequestedFacts(
   const facts: string[] = [];
   const q = query.trim();
 
+  if (/졸업\s*요건|졸업\s*기준|졸업하려면/.test(q)) facts.push('졸업요건');
+  if (/수료/.test(q) && /기한|기간|언제까지|신청/.test(q)) facts.push('수료 신청 기한');
+  if (/(?:빌리|대여|대출|렌탈)/.test(q)) facts.push('물품/장비 대여 장소 및 절차');
   if (/어디서|어디로|어디에|신청\s*경로|제출처|포털/.test(q)) facts.push('신청 경로/제출처');
-  if (/언제까지|며칠|기한|마감|기간/.test(q)) facts.push('신청 기한');
+  if ((/언제까지|며칠|기한|마감|기간/.test(q) || APPLICATION_SCHEDULE_RE.test(q)) && !facts.includes('수료 신청 기한')) facts.push('신청 기한');
   if (/영수증|진단서|진료확인서|입원확인서|증빙|서류/.test(q)) facts.push('필요 증빙서류');
   if (/a\+|에이플/i.test(q)) facts.push('A+ 취득 가능 여부');
   if (/c\+|씨플/i.test(q)) facts.push('C+ 대상 가능 여부');
@@ -207,7 +215,7 @@ function extractExplicitConstraints(query: string, entities: ExtractedEntities):
   if (/일주일에\s*(?:한|1)\s*번|주\s*1\s*회/.test(q)) constraints.push('주 1회 수업');
   if (/일주일에\s*(?:두|2)\s*번|주\s*2\s*회/.test(q)) constraints.push('주 2회 수업');
   if (/휴학생|휴학\s*중/.test(q)) constraints.push('휴학생 신분');
-  if (entities.isGraduationDeferred || /졸업\s*유예|학사학위취득유예/.test(q)) {
+  if (entities.isGraduationDeferred === true || (entities.isGraduationDeferred === undefined && /졸업\s*유예|학사학위취득유예/.test(q))) {
     constraints.push('학사학위취득유예(졸업유예) 상태');
   }
   if (/a\+|에이플/i.test(q)) constraints.push('목표 성적 A+');
@@ -254,7 +262,7 @@ function detectStandaloneUnderspecification(
   topics: ConversationTopic[],
   contextRelation: ContextRelation
 ): { needsClarification: boolean; missingInformation: string[]; clarificationQuestion: string | null } {
-  if (state.turnCount > 0 || contextRelation !== 'new_question') {
+  if ((state.activeTopic && state.activeTopic !== 'general') || contextRelation === 'correction') {
     return { needsClarification: false, missingInformation: [], clarificationQuestion: null };
   }
   const q = query.trim();
@@ -329,11 +337,13 @@ export function understandQuery(params: {
   const originalQuery = query.trim();
   const normalizedQuery = normalizeColloquialQuery(originalQuery);
   const effectiveTopics: ConversationTopic[] =
-    mentionedTopics.length > 0
-      ? mentionedTopics
-      : activeTopic && activeTopic !== 'general'
-        ? [activeTopic]
-        : [];
+    !topicSwitched && activeTopic && activeTopic !== 'general'
+      ? Array.from(new Set([activeTopic, ...mentionedTopics]))
+      : mentionedTopics.length > 0
+        ? mentionedTopics
+        : activeTopic && activeTopic !== 'general'
+          ? [activeTopic]
+          : [];
 
   const contextRelation = inferContextRelation({
     query: originalQuery,
@@ -392,19 +402,195 @@ export interface LLMQueryUnderstandingEnhancement {
   fallbackReason?: string;
 }
 
+const VALID_INTENTS = new Set<ConversationIntent>([
+  'greeting',
+  'gratitude',
+  'eligibility',
+  'condition',
+  'definition',
+  'application_method',
+  'deadline',
+  'quantity',
+  'cost',
+  'comparison',
+  'exception',
+  'calculation',
+  'source_request',
+  'explanation',
+  'follow_up',
+  'correction',
+  'topic_change',
+  'out_of_scope',
+  'unknown',
+]);
+
+const VALID_TOPICS = new Set<ConversationTopic>([
+  'retake',
+  'semester_retake',
+  'credit_waiver',
+  'leave_of_absence',
+  'return_to_school',
+  'attendance',
+  'excused_absence',
+  'probation_expulsion',
+  'graduation',
+  'graduation_deferral',
+  'early_graduation',
+  'course_credits',
+  'transfer',
+  'multi_major',
+  'scholarship',
+  'student_benefit',
+  'career',
+  'extracurricular',
+  'certificate',
+  'general',
+]);
+
+const NEGATION_CONSTRAINT_RE = /(?:영수증\s*만|만\s*있|없이|안\s*되|안\s*돼|불가|못\s*갔|못\s*받|제외)/;
+const NUMBER_OR_GRADE_RE = /\d+(?:\.\d+)?\s*(?:학점|학기|년|회|번|일|주|명|%|점)?|\b(?:A\+|A0|B\+|C\+|D\+|F)\b/gi;
+
 /**
- * P1 Advanced AI Mode: Optional Local LLM Query Understanding using QUERY_UNDERSTANDING_SYSTEM_PROMPT.
- * Strictly schema-validated; any error or timeout falls back cleanly to rule-based understanding.
+ * Validates LLM pre-retrieval understanding against the original query and rule-based analysis.
+ * Rejects any LLM rewrite that drops negation/restriction, numbers/grade symbols, or user constraints,
+ * or leaks an unrelated previous topic during an explicit topic switch.
  */
-export async function enhanceQueryUnderstandingWithLLM(params: {
+export function validateAndMergePreRetrievalUnderstanding(params: {
   ruleUnderstanding: QueryUnderstandingResult;
-  recentHistory: string[];
+  preLLM?: PreRetrievalLLMUnderstanding | null;
+  previousTopicLabel?: string | null;
+}): QueryUnderstandingResult {
+  const { ruleUnderstanding, preLLM, previousTopicLabel } = params;
+  if (!preLLM) return ruleUnderstanding;
+  if (!preLLM.usedLLM) {
+    return {
+      ...ruleUnderstanding,
+      source: 'rule',
+      llmFallbackReason: preLLM.fallbackReason,
+    };
+  }
+
+  const rewrites = (preLLM.rewrittenQueries ?? [])
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2 && s.length <= 140)
+    .slice(0, 2);
+
+  if (rewrites.length > 0) {
+    const joinedRewrites = rewrites.join(' ');
+    const orig = ruleUnderstanding.originalQuery;
+
+    // 1. Negation / restriction preservation ("영수증만", "없이", "안 돼", "불가" 등)
+    if (NEGATION_CONSTRAINT_RE.test(orig)) {
+      const hasNegationOrRestrictionInRewrite =
+        /(?:영수증\s*만|만\s*(?:있|내|제출|으로)|없이|안\s*(?:되|돼|됨)|불가|제외|단독|부족|충분|미보유|미지참|못\s*)/.test(
+          joinedRewrites
+        );
+      if (!hasNegationOrRestrictionInRewrite) {
+        return {
+          ...ruleUnderstanding,
+          source: 'rule',
+          llmFallbackReason: 'LLM 질의 재작성이 원문의 부정·제한 조건을 누락하여 규칙 기반 분석으로 폴백',
+        };
+      }
+    }
+
+    // 2. Numeric & grade symbol preservation
+    const origTokens = Array.from(orig.matchAll(NUMBER_OR_GRADE_RE))
+      .map((m) => m[0].trim().toUpperCase())
+      .filter((t) => /\d|[A-F]\+?/.test(t));
+    for (const tok of origTokens) {
+      const numOnly = tok.replace(/[^\d.+A-F]/g, '');
+      if (numOnly.length >= 2 && !joinedRewrites.toUpperCase().includes(numOnly)) {
+        return {
+          ...ruleUnderstanding,
+          source: 'rule',
+          llmFallbackReason: `LLM 질의 재작성이 원문의 수치·성적 기호(${tok})를 누락하여 규칙 기반 분석으로 폴백`,
+        };
+      }
+    }
+
+    // 3. Explicit user constraint preservation (campus / deferral / leave status)
+    const criticalConstraints: Array<[RegExp, RegExp, string]> = [
+      [/졸업\s*유예|학사학위취득유예/, /유예/, '졸업유예'],
+      [/휴학생|휴학\s*중/, /휴학/, '휴학생'],
+      [/죽전/, /죽전/, '죽전캠퍼스'],
+      [/천안/, /천안/, '천안캠퍼스'],
+    ];
+    for (const [origRe, rewriteRe, label] of criticalConstraints) {
+      if (origRe.test(orig) && !rewriteRe.test(joinedRewrites)) {
+        return {
+          ...ruleUnderstanding,
+          source: 'rule',
+          llmFallbackReason: `LLM 질의 재작성이 사용자 조건(${label})을 누락하여 규칙 기반 분석으로 폴백`,
+        };
+      }
+    }
+
+    // 4. Topic-switch / new-question isolation: reject prior-topic leakage
+    if (
+      (ruleUnderstanding.contextRelation === 'topic_switch' ||
+        ruleUnderstanding.contextRelation === 'new_question') &&
+      previousTopicLabel
+    ) {
+      const prevKey = previousTopicLabel.split(/[\s(]/)[0];
+      if (prevKey.length >= 2 && !orig.includes(prevKey) && joinedRewrites.includes(prevKey)) {
+        return {
+          ...ruleUnderstanding,
+          source: 'rule',
+          llmFallbackReason: `LLM 질의 재작성이 주제 전환 시 이전 맥락(${prevKey})을 혼입하여 규칙 기반 분석으로 폴백`,
+        };
+      }
+    }
+  }
+
+  // Merge validated intent, topics, entities, missingSlots, and rewrittenQueries
+  const mergedIntent =
+    preLLM.intent && VALID_INTENTS.has(preLLM.intent) && ruleUnderstanding.intent === 'unknown'
+      ? preLLM.intent
+      : ruleUnderstanding.intent;
+
+  const validLLMTopics = (preLLM.topics ?? []).filter((t): t is ConversationTopic =>
+    VALID_TOPICS.has(t)
+  );
+  const mergedTopics =
+    ruleUnderstanding.topics.length > 0
+      ? Array.from(new Set([...ruleUnderstanding.topics, ...validLLMTopics]))
+      : validLLMTopics;
+
+  const mergedEntities: ExtractedEntities = {
+    ...ruleUnderstanding.entities,
+  };
+
+  const mergedMissing = Array.from(
+    new Set([...ruleUnderstanding.missingInformation, ...(preLLM.missingSlots ?? []).slice(0, 3)])
+  );
+
+  return {
+    ...ruleUnderstanding,
+    intent: mergedIntent,
+    topics: mergedTopics,
+    entities: mergedEntities,
+    needsClarification: ruleUnderstanding.needsClarification || Boolean(preLLM.needsClarification && preLLM.clarificationQuestion),
+    clarificationQuestion: ruleUnderstanding.clarificationQuestion ?? (preLLM.needsClarification ? preLLM.clarificationQuestion?.slice(0,160) ?? null : null),
+    missingInformation: mergedMissing,
+    source: 'local-llm',
+    llmRewrittenQueries: rewrites.length > 0 ? rewrites : undefined,
+  };
+}
+
+/**
+ * P0-1: Pre-retrieval Local LLM Query Understanding (runs BEFORE retrieve(), at most once per turn).
+ * Strictly schema-validated; any error or parse failure falls back cleanly to rule-based understanding.
+ */
+export async function runPreRetrievalLLMQueryUnderstanding(params: {
+  query: string;
+  recentHistory: Array<string | import('../../types/conversation').ConversationHistoryMessage>;
   generate: LLMGenerateFn;
-}): Promise<LLMQueryUnderstandingEnhancement> {
-  const { ruleUnderstanding, recentHistory, generate } = params;
+}): Promise<PreRetrievalLLMUnderstanding> {
+  const { query, recentHistory, generate } = params;
   const userPrompt = [
-    recentHistory.length > 0 ? `[이전 대화 최근 질문]\n${recentHistory.slice(-2).join('\n')}` : '',
-    `[현재 사용자 질문]\n${ruleUnderstanding.originalQuery}`,
+    recentHistory.length > 0 ? `[이전 대화 — 사용자 진술과 이전 안내를 구분하세요]\n${recentHistory.slice(-6).map(m => typeof m === 'string' ? `사용자: ${m}` : `${m.role === 'user' ? '사용자' : '이전 안내'}: ${m.answer?.localLLMMeta?.naturalExplanation ?? m.text}`.slice(0,500)).join('\n')}` : '',
+    `[현재 사용자 질문]\n${query.trim()}`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -420,8 +606,6 @@ export async function enhanceQueryUnderstandingWithLLM(params: {
     const jsonMatch = res.text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) {
       return {
-        understanding: ruleUnderstanding,
-        rewrittenQueries: [ruleUnderstanding.normalizedQuery],
         usedLLM: false,
         fallbackReason: 'LLM 질문 이해 JSON 추출 실패 — 규칙 기반 분석 폴백',
       };
@@ -429,37 +613,64 @@ export async function enhanceQueryUnderstandingWithLLM(params: {
     const parsed = LLMQueryUnderstandingSchema.safeParse(JSON.parse(jsonMatch[0]));
     if (!parsed.success) {
       return {
-        understanding: ruleUnderstanding,
-        rewrittenQueries: [ruleUnderstanding.normalizedQuery],
         usedLLM: false,
         fallbackReason: 'LLM 질문 이해 스키마 검증 실패 — 규칙 기반 분석 폴백',
       };
     }
 
-    const llmData = parsed.data;
-    const mergedRewrites = llmData.rewrittenQueries
+    const d = parsed.data;
+    const safeIntent = VALID_INTENTS.has(d.intent as ConversationIntent)
+      ? (d.intent as ConversationIntent)
+      : undefined;
+    const safeTopics = d.topics.filter((t): t is ConversationTopic =>
+      VALID_TOPICS.has(t as ConversationTopic)
+    );
+    const safeRewrites = d.rewrittenQueries
       .map((s) => s.trim())
-      .filter((s) => s.length >= 2 && s.length <= 120)
+      .filter((s) => s.length >= 2 && s.length <= 140)
       .slice(0, 2);
 
     return {
-      understanding: {
-        ...ruleUnderstanding,
-        missingInformation:
-          ruleUnderstanding.missingInformation.length > 0
-            ? ruleUnderstanding.missingInformation
-            : llmData.missingSlots.slice(0, 3),
-        source: 'local-llm',
-      },
-      rewrittenQueries: mergedRewrites.length > 0 ? mergedRewrites : [ruleUnderstanding.normalizedQuery],
       usedLLM: true,
+      intent: safeIntent,
+      topics: safeTopics,
+      rewrittenQueries: safeRewrites,
+      entities: d.entities as Partial<ExtractedEntities>,
+      missingSlots: d.missingSlots.slice(0, 3),
+      needsClarification: d.needsClarification,
+      clarificationQuestion: d.clarificationQuestion,
     };
   } catch (err) {
     return {
-      understanding: ruleUnderstanding,
-      rewrittenQueries: [ruleUnderstanding.normalizedQuery],
       usedLLM: false,
       fallbackReason: `LLM 질문 이해 실행 오류(${err instanceof Error ? err.message : 'unknown'}) — 규칙 기반 분석 폴백`,
     };
   }
+}
+
+/**
+ * Legacy helper retained for backward compatibility; delegates to runPreRetrievalLLMQueryUnderstanding + validation.
+ */
+export async function enhanceQueryUnderstandingWithLLM(params: {
+  ruleUnderstanding: QueryUnderstandingResult;
+  recentHistory: string[];
+  generate: LLMGenerateFn;
+  previousTopicLabel?: string | null;
+}): Promise<LLMQueryUnderstandingEnhancement> {
+  const preLLM = await runPreRetrievalLLMQueryUnderstanding({
+    query: params.ruleUnderstanding.originalQuery,
+    recentHistory: params.recentHistory,
+    generate: params.generate,
+  });
+  const merged = validateAndMergePreRetrievalUnderstanding({
+    ruleUnderstanding: params.ruleUnderstanding,
+    preLLM,
+    previousTopicLabel: params.previousTopicLabel,
+  });
+  return {
+    understanding: merged,
+    rewrittenQueries: merged.llmRewrittenQueries ?? [merged.normalizedQuery],
+    usedLLM: merged.source === 'local-llm',
+    fallbackReason: merged.llmFallbackReason,
+  };
 }

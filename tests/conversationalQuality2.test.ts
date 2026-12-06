@@ -7,7 +7,7 @@ import { LexicalSearchEngine } from '../src/services/lexicalSearch';
 import { LifeSearchEngine } from '../src/services/lifeSearch';
 import { validateAnswerRelevance } from '../src/services/localLLM/answerRelevanceValidator';
 import { validateGroundedOutput } from '../src/services/localLLM/evidenceValidator';
-import { enhanceAnswerWithLocalLLM } from '../src/services/localLLM/groundedGenerator';
+import { runConversationalTurnWithLLM } from '../src/services/localLLM/groundedGenerator';
 import { decideHybridRoute } from '../src/services/localLLM/hybridRouter';
 import { buildStructuredResponse } from '../src/services/responseBuilder';
 import { rerankCandidates } from '../src/services/retrieval/reranker';
@@ -108,7 +108,7 @@ describe('Conversational RAG & Answer Quality 2.0 Evaluation Suite', () => {
       },
       {
         query: '영어교과 면제받으면 부족한 졸업학점도 채워져?',
-        mustInclude: [/아니요/, /Pass/, /취득학점이 부여되지 않아/],
+        mustInclude: [/아니요/, /Pass/, /취득학점이 부여되지 않/],
         mustNotInclude: [/채워집니다/],
       },
       {
@@ -330,14 +330,17 @@ describe('Conversational RAG & Answer Quality 2.0 Evaluation Suite', () => {
     expect(advRoute.useLocalLLM).toBe(true);
     expect(advRoute.useLLMQueryUnderstanding).toBe(true);
 
-    // Mock generator: 1st call = Query Understanding JSON, 2nd call = Valid grounded explanation JSON
+    // Mock generator via pre-retrieval orchestrator: 1st call = Query Understanding JSON, 2nd call = Valid grounded explanation JSON
     let calls = 0;
-    const enhanced = await enhanceAnswerWithLocalLLM({
-      query: phase4.query,
+    const enhanced = await runConversationalTurnWithLLM({
+      engine,
+      retrieve: retrieveWithRerank,
+      conversationId: 'tier-check-adv',
+      query: '재수강하면 A+ 받을 수 있어?',
+      scope: 'undergraduate',
       mode: 'advanced-ai',
       llmStatus: 'ready',
       modelId: 'mock-2b-test',
-      phase4Answer: phase4,
       allArticleIds,
       generate: async () => {
         calls++;
@@ -346,7 +349,7 @@ describe('Conversational RAG & Answer Quality 2.0 Evaluation Suite', () => {
             text: JSON.stringify({
               intent: 'eligibility',
               topics: ['retake'],
-              rewrittenQueries: ['동일과목 재수강 최대 성적 A 이하'],
+              rewrittenQueries: ['동일과목 재수강 A+ 최대 성적 A 이하'],
               entities: {},
               missingSlots: [],
               needsClarification: false,

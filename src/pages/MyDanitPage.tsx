@@ -192,7 +192,16 @@ export function MyDanitPage({
   const [taskTitle, setTaskTitle] = useState('');
   const [taskKind, setTaskKind] = useState<PersonalTaskKind>('assignment');
   const [taskCourse, setTaskCourse] = useState('');
-  const [taskDate, setTaskDate] = useState(new Date().toISOString().slice(0, 10));
+function getKstTodayIso(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+}
+
+  const [taskDate, setTaskDate] = useState(() => getKstTodayIso());
   const [taskPriority, setTaskPriority] = useState<PersonalTaskPriority>('medium');
 
   // Backup restore preview state
@@ -1767,7 +1776,7 @@ export function MyDanitPage({
                   onClick={() =>
                     downloadText(
                       serializePersonalBackup(snapshot),
-                      `danit-personal-backup-${new Date().toISOString().slice(0, 10)}.json`,
+                      `danit-personal-backup-${getKstTodayIso()}.json`,
                       'application/json;charset=utf-8'
                     )
                   }
@@ -1782,7 +1791,7 @@ export function MyDanitPage({
                   onClick={() =>
                     downloadText(
                       exportCoursesToCsv(snapshot.courses),
-                      `danit-grades-${new Date().toISOString().slice(0, 10)}.csv`,
+                      `danit-grades-${getKstTodayIso()}.csv`,
                       'text/csv;charset=utf-8'
                     )
                   }

@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { requestFromWorker, rejectWorkerRequests, cancelConversationRequests } from '../services/workerRequests';
+import type { ConversationHistoryMessage, PreRetrievalLLMUnderstanding } from '../types/conversation';
 import type { AddendumRecord, CampusOption, LifeItem, UserRole } from '../types/life';
 import type {
   Article,
@@ -15,6 +17,7 @@ const RECENT_KEY = 'dku-rule-finder:recent-articles';
 
 export function useRuleSearch() {
   const workerRef = useRef<Worker | null>(null);
+  const requestSessionsRef = useRef(new Map<string, string | undefined>());
   const pendingRef = useRef(
     new Map<
       string,
@@ -49,6 +52,13 @@ export function useRuleSearch() {
       type: 'module',
     });
     workerRef.current = worker;
+    const onFailure = () => {
+      rejectWorkerRequests(pendingRef.current, new Error('검색 워커가 중단되었습니다. 새로고침 후 다시 시도해 주세요.'));
+      setInitError('검색 워커가 중단되었습니다. 새로고침 후 다시 시도해 주세요.');
+      setIsReady(false);
+    };
+    worker.onerror = onFailure;
+    worker.onmessageerror = onFailure;
 
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data;
@@ -84,6 +94,7 @@ export function useRuleSearch() {
     worker.postMessage(initMsg);
 
     return () => {
+      rejectWorkerRequests(pendingRef.current, new Error('검색이 취소되었습니다.'));
       worker.terminate();
       workerRef.current = null;
     };
@@ -93,16 +104,21 @@ export function useRuleSearch() {
     (
       query: string,
       scope: AudienceScope,
-      options?: { conversationId?: string; role?: UserRole; campus?: CampusOption }
+      options?: {
+        conversationId?: string;
+        role?: UserRole;
+        campus?: CampusOption;
+        preUnderstanding?: PreRetrievalLLMUnderstanding;
+        history?: ConversationHistoryMessage[];
+        scopeOverride?: boolean;
+      }
     ): Promise<StructuredAnswer> => {
-      return new Promise((resolve, reject) => {
+      {
         const worker = workerRef.current;
         if (!worker) {
-          reject(new Error('검색 워커가 초기화되지 않았습니다.'));
-          return;
+          return Promise.reject(new Error('검색 워커가 초기화되지 않았습니다.'));
         }
         const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        pendingRef.current.set(requestId, { resolve, reject });
         const req: WorkerRequest = {
           type: 'SEARCH',
           requestId,
@@ -111,18 +127,25 @@ export function useRuleSearch() {
           scope,
           role: options?.role,
           campus: options?.campus,
+          preUnderstanding: options?.preUnderstanding,
+          history: options?.history,
+          scopeOverride: options?.scopeOverride,
         };
-        worker.postMessage(req);
-      });
+        requestSessionsRef.current.set(requestId, options?.conversationId);
+        return requestFromWorker(worker, pendingRef.current, req, 120_000, () => {
+          if (options?.conversationId) cancelConversationRequests(worker, pendingRef.current, requestSessionsRef.current, options.conversationId);
+        }).finally(() => requestSessionsRef.current.delete(requestId));
+      }
     },
     []
   );
 
   const resetConversation = useCallback((conversationId: string) => {
-    workerRef.current?.postMessage({
-      type: 'RESET_CONVERSATION',
-      conversationId,
-    } satisfies WorkerRequest);
+    cancelConversationRequests(workerRef.current, pendingRef.current, requestSessionsRef.current, conversationId, true);
+  }, []);
+
+  const cancelSearch = useCallback((conversationId: string, history?: ConversationHistoryMessage[]) => {
+    cancelConversationRequests(workerRef.current, pendingRef.current, requestSessionsRef.current, conversationId, false, history);
   }, []);
 
   const retryLoadModel = useCallback(() => {
@@ -154,6 +177,7 @@ export function useRuleSearch() {
     recentArticleIds,
     search,
     resetConversation,
+    cancelSearch,
     retryLoadModel,
     recordRecentArticle,
   };

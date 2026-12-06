@@ -9,6 +9,7 @@ import {
   filterTimetableByActiveTerm,
 } from './academicMetrics';
 import { parseNaturalLanguageCourseCommand } from './nlCourseParser';
+import { extractEntities } from '../conversation/entityExtractor';
 import { parseNaturalLanguageScheduleCommand } from './nlScheduleParser';
 import { normalizeCourseKey, PersonalAcademicRepository } from './personalDb';
 import { buildGroundedExamStudyPlan, computeDeterministicRetakeStrategy } from './retakeStrategy';
@@ -18,7 +19,7 @@ import {
   runAcademicHealthCheck,
   simulateAcademicStrategies,
 } from './decisionEngine';
-import { evaluateAllVerifiedNotices } from './noticeEngine';
+import { evaluateAllVerifiedNotices, buildNoticeEvidence, getNoticeWindowStatus } from './noticeEngine';
 
 const CONFIRM_RE = /^(?:확인|저장|저장해|저장해줘|등록해|등록해줘|응|네|예|오케이|ok)[!?.~\s]*$/i;
 const CANCEL_RE = /^(?:취소|취소해|취소해줘|안\s*할래|그만|아니|아니요)[!?.~\s]*$/;
@@ -61,6 +62,7 @@ export class PersonalAgentController {
     steps: ToolExecutionRecord[];
     pendingMutation?: PendingCourseMutation;
     suggestedQuestions?: string[];
+    answerSources?: import('../../types/conversation').AnswerSource[];
   }): StructuredAnswer {
     return {
       query: params.query,
@@ -88,7 +90,8 @@ export class PersonalAgentController {
         '내 전공 평점 알려줘',
         '내 재수강 후보 분석해줘',
       ],
-      officialSourceUrl: 'https://portal.dankook.ac.kr/',
+      officialSourceUrl: params.answerSources?.[0]?.url ?? 'https://portal.dankook.ac.kr/',
+      answerSources: params.answerSources,
       hits: [],
       agentMeta: {
         usedAgent: true,
@@ -1095,6 +1098,7 @@ export class PersonalAgentController {
 
     // 2.54 DAN:IT Notice-to-Action MVP (2 verified EEE notices + English exemption credit impact)
     if (/공학\s*인증\s*포기|영어\s*교과\s*면제|내게\s*해당하는\s*공지|학과\s*공지\s*(?:확인|판정|보여)/.test(trimmed)) {
+      if (scope === 'graduate' || extractEntities(trimmed).studentType === 'graduate') return null;
       const tNotice = performance.now();
       const snap = await this.repo.loadSnapshot();
       const evaluated = evaluateAllVerifiedNotices(snap.profile, snap.noticeStates ?? {}, now);
@@ -1106,6 +1110,9 @@ export class PersonalAgentController {
           : evaluated;
       const latencyMs = Math.max(1, Math.round(performance.now() - tNotice));
       const lead = filtered[0];
+      const noticeViews = new Map(filtered.map(ev => [ev.notice.id,
+        getNoticeWindowStatus(ev.notice, now.getTime()) === 'open' ? null : buildNoticeEvidence(ev.notice, false, now.getTime())]));
+      const leadPolicy = lead ? noticeViews.get(lead.notice.id) : null;
 
       // Personal credit-impact analysis for English exemption using academicMetrics.ts
       let englishImpactItem: { id: string; category: 'academic'; title: string; detail: string } | null = null;
@@ -1138,8 +1145,11 @@ export class PersonalAgentController {
         query: trimmed,
         scope,
         goalLabel: 'Notice-to-Action (검수된 전자전기공학과 공지 판정)',
+        answerSources: filtered.map(e => ({kind:'notice',id:e.notice.id,label:`${e.notice.department} ${e.notice.title}`,url:e.notice.sourceUrl})),
         coreAnswer: lead
-          ? `[${lead.status}] ${lead.notice.shortTitle}: ${lead.headline}. 지금 할 행동: ${lead.nextAction}${englishLeadSuffix}`
+          ? leadPolicy
+            ? `${leadPolicy.text}${englishLeadSuffix}`
+            : `[${lead.status}] ${lead.notice.shortTitle}: ${lead.headline}. 지금 할 행동: ${lead.nextAction}${englishLeadSuffix}`
           : '현재 검수된 전자전기공학과 공지 2건을 기준으로 확인해 드립니다.',
         card: {
           kind: 'action_plan',
@@ -1149,8 +1159,10 @@ export class PersonalAgentController {
             ...filtered.map((ev) => ({
               id: `notice-${ev.notice.id}`,
               category: 'academic' as const,
-              title: `[${ev.status}] ${ev.notice.shortTitle} (${ev.dDayLabel} · 마감 ${ev.notice.deadlineIso})`,
-              detail: `${ev.nextAction} | 근거: ${ev.reason} | 제출/신청: ${ev.notice.submissionPath}`,
+              title: noticeViews.get(ev.notice.id)
+                ? `${ev.notice.shortTitle} — ${getNoticeWindowStatus(ev.notice, now.getTime()) === 'expired' ? '마감된 과거 공지' : '신청 시작 전 공지'}`
+                : `[${ev.status}] ${ev.notice.shortTitle} (${ev.dDayLabel} · 마감 ${ev.notice.deadlineIso})`,
+              detail: noticeViews.get(ev.notice.id)?.text ?? `${ev.nextAction} | 근거: ${ev.reason} | 제출/신청: ${ev.notice.submissionPath}`,
             })),
             ...(englishImpactItem ? [englishImpactItem] : []),
           ],

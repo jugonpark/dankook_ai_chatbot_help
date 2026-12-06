@@ -5,6 +5,7 @@ export interface StyleViolation {
   rule:
     | 'INTERNAL_ID_LEAK'
     | 'META_ROLE_LEAK'
+    | 'PROMPT_TEMPLATE_LEAK'
     | 'THINKING_TOKEN_LEAK'
     | 'EXCESSIVE_LENGTH'
     | 'REPETITIVE_TEXT'
@@ -20,6 +21,8 @@ export interface StyleValidationReport {
 const INTERNAL_ID_RE = /\b(?:FACT-\d+|EXCEPTION-\d+|FOLLOWUP-\d+|DKU-\d+-\d+-\d+)/i;
 const META_ROLE_RE =
   /(?:저는\s*단국대학교\s*학생|AI\s*어시스턴트입니다|제공된\s*(?:공식\s*)?근거\s*데이터에\s*따르면|VERIFIED_FACTS|시스템\s*지시|프롬프트에\s*따라)/i;
+const PROMPT_TEMPLATE_RE =
+  /(?:핵심\s*예외나\s*확인\s*필요\s*사항|없으면\s*null|학생에게\s*바로\s*답하는|다음에\s*도움될\s*짧은\s*후속\s*질문|JSON\s*객체\s*1개만|자연스러운\s*해요체\s*설명)/i;
 const THINKING_RE = /<\/?think>|Thinking\s*Process:/i;
 
 /**
@@ -48,6 +51,14 @@ export function validateAnswerStyle(params: {
     violations.push({
       rule: 'META_ROLE_LEAK',
       detail: 'AI 역할 설명이나 메타 표현이 답변에 포함되었습니다.',
+    });
+  }
+
+  // 2.5. Prompt template placeholder leak (F09: e.g., "핵심 예외나 확인 필요 사항 (없으면 null)")
+  if (PROMPT_TEMPLATE_RE.test(text)) {
+    violations.push({
+      rule: 'PROMPT_TEMPLATE_LEAK',
+      detail: '프롬프트 템플릿 안내 문구가 답변 본문에 유출되었습니다.',
     });
   }
 

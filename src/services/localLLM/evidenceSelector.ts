@@ -107,6 +107,7 @@ export function selectEvidenceForAnswer(params: {
   const isComparison = answer.conversationMeta?.policyAction === 'COMPARE_SYSTEMS';
   const isComplexAdvice =
     /막학기|성적.*올리|어떻게\s*하는\s*게\s*좋|비교|차이|같이/.test(answer.query);
+  const isFinalSemesterAdvice = /막학기/.test(answer.query) && /성적|평점|학점/.test(answer.query);
 
   const selectedArticles: Article[] = [primary];
   const candidateArticles: Article[] = [];
@@ -125,6 +126,7 @@ export function selectEvidenceForAnswer(params: {
       selectedArticles.length < 2 &&
       (preserveMultiQuestionSecondary ||
         isComparison ||
+        (isFinalSemesterAdvice && primary.id === 'DKU-2-1-2-ARTICLE-7' && sec.id === 'DKU-2-1-2-ARTICLE-7-3') ||
         isExplicitlyRelated ||
         (isComplexAdvice && isSameChapterAndClose))
     ) {

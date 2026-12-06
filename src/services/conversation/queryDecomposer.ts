@@ -79,13 +79,13 @@ export function decomposeMultiQuestion(query: string): DecomposedQuery {
     }
   }
 
-  // 3. Coordinated noun requests with "같이 / 둘 다 / 모두 / 각각":
-  // e.g. "무료 MS 365 설치 방법이랑 인터넷 증명발급 비용 같이 알려줘"
+  // 3. Coordinated noun requests with "같이 / 둘 다 / 모두 / 각각" OR "이랑/랑/하고 ... 알려줘":
+  // e.g. "무료 MS 365 설치 방법이랑 인터넷 증명발급 비용 같이 알려줘", "학부생 졸업요건이랑 수료 신청 기한 알려줘"
   const togetherMatch = trimmed.match(
-    /^(.{6,}?)(?:이랑|랑|하고)\s+(.{6,}?)\s+(?:같이|둘\s*다|모두|각각)\s*(.*)$/
+    /^(.{4,}?)(?:이랑|랑|하고)\s+(.{4,}?)\s+(?:(?:같이|둘\s*다|모두|각각)\s*)?(알려줘|알려주세요|알려\s*줘|궁금해|궁금합니다|뭐야|어떻게\s*돼|어떻게\s*되나요|알고\s*싶어)?$/
   );
-  if (togetherMatch) {
-    const tail = cleanClause(togetherMatch[3]);
+  if (togetherMatch && (togetherMatch[3] || /같이|둘\s*다|모두|각각/.test(trimmed))) {
+    const tail = cleanClause(togetherMatch[3] ?? '');
     const left = cleanClause(tail ? `${togetherMatch[1]} ${tail}` : togetherMatch[1]);
     const right = cleanClause(tail ? `${togetherMatch[2]} ${tail}` : togetherMatch[2]);
     if (isSubstantiveClause(left) && isSubstantiveClause(right)) {

@@ -81,7 +81,7 @@ describe('Phase 5.7 QueryDecomposer & 100-Query Independent Generalization Suite
 
   it('evaluates all 100 independent queries and writes unmodified report', async () => {
     expect(evalQueries).toHaveLength(100);
-    const engine = new ConversationEngine(articleMap);
+    const engine = new ConversationEngine(articleMap, tableMap, lifeItems);
 
     const categoryStats: Record<
       string,

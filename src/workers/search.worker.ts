@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
 
+import type { PreRetrievalLLMUnderstanding } from '../types/conversation';
 import type {
   AddendumRecord,
   CampusOption,
@@ -42,6 +43,7 @@ export type WorkerRequest =
   | { type: 'INIT'; baseUrl: string; autoLoadModel?: boolean }
   | { type: 'LOAD_MODEL' }
   | { type: 'RESET_CONVERSATION'; conversationId: string }
+  | { type: 'CANCEL_PENDING_TURN'; conversationId: string; history?: import('../types/conversation').ConversationHistoryMessage[] }
   | {
       type: 'SEARCH';
       requestId: string;
@@ -50,6 +52,9 @@ export type WorkerRequest =
       scope: AudienceScope;
       role?: UserRole;
       campus?: CampusOption;
+      preUnderstanding?: PreRetrievalLLMUnderstanding;
+      history?: import('../types/conversation').ConversationHistoryMessage[];
+      scopeOverride?: boolean;
     };
 
 export type WorkerResponse =
@@ -316,12 +321,15 @@ async function handleSearch(
   scope: AudienceScope,
   conversationId?: string,
   role?: UserRole,
-  campus?: CampusOption
+  campus?: CampusOption,
+  preUnderstanding?: PreRetrievalLLMUnderstanding,
+  history?: import('../types/conversation').ConversationHistoryMessage[],
+  scopeOverride?: boolean
 ) {
   try {
     if (conversationEngine && conversationId) {
       const answer = await conversationEngine.processTurn(
-        { conversationId, query, scope, role, campus },
+        { conversationId, query, scope, role, campus, preUnderstanding, history, scopeOverride },
         executeHybridRetrieval
       );
       post({ type: 'SEARCH_RESULT', requestId, answer });
@@ -346,7 +354,19 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     void loadModel();
   } else if (msg.type === 'RESET_CONVERSATION') {
     conversationEngine?.resetConversation(msg.conversationId);
+  } else if (msg.type === 'CANCEL_PENDING_TURN') {
+    conversationEngine?.cancelPendingTurn(msg.conversationId, msg.history);
   } else if (msg.type === 'SEARCH') {
-    void handleSearch(msg.requestId, msg.query, msg.scope, msg.conversationId, msg.role, msg.campus);
+    void handleSearch(
+      msg.requestId,
+      msg.query,
+      msg.scope,
+      msg.conversationId,
+      msg.role,
+      msg.campus,
+      msg.preUnderstanding,
+      msg.history,
+      msg.scopeOverride
+    );
   }
 };

@@ -117,7 +117,7 @@ export function rewriteContextualQuery(params: {
     };
   }
 
-  if (entities.isGraduationDeferred && (activeTopic === 'credit_waiver' || activeTopic === 'retake')) {
+  if (entities.isGraduationDeferred && !/\d+\s*학점|[A-F]\+/i.test(original) && (activeTopic === 'credit_waiver' || activeTopic === 'retake')) {
     return {
       originalQuery: original,
       rewrittenQuery: `학사학위취득유예자 ${topicLabel} 가능 여부 예외`,
@@ -128,7 +128,7 @@ export function rewriteContextualQuery(params: {
   if (entities.collegeOrDept) {
     return {
       originalQuery: original,
-      rewrittenQuery: `${entities.collegeOrDept} ${topicLabel} 가능 여부 예외 기준`,
+      rewrittenQuery: `${entities.collegeOrDept} ${topicLabel} ${stripped} 가능 여부 예외 기준`,
       wasRewritten: true,
     };
   }

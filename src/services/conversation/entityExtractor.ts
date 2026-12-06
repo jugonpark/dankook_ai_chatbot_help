@@ -21,13 +21,26 @@ const COLLEGES = [
   '언어병리학과', '스마트융합학과',
 ];
 
+const COLLEGE_ALIASES: Record<string, string> = {
+  '의과대학':'의대', '의예과':'의대', '의학과':'의대', '의대':'의대',
+  '치과대학':'치대', '치의예과':'치대', '치의학과':'치대', '치대':'치대',
+  '약학대학':'약대', '약학과':'약대', '약대':'약대',
+};
+
+export function isNegatedCollege(query: string, college: string): boolean {
+  const labels = COLLEGES.filter(c => c === college || (COLLEGE_ALIASES[college] && COLLEGE_ALIASES[c] === COLLEGE_ALIASES[college]));
+  return labels.some(label => new RegExp(`${label}(?:생|학생)?\\s*(?:은|는|이|가|도)?\\s*(?:아니|아닌|아닙|말고)`).test(query));
+}
+
+const DEFERRAL_NEGATION_RE = /(?:졸업\s*유예|학사학위취득유예|유예)\s*(?:자|중|상태)?\s*(?:가|는|이|를)?\s*(?:아니|아닙|취소했|취소됐|끝났|종료됐|해제됐)/;
+
 /**
  * Extracts explicit structured entities from a user utterance.
  * Never guesses or invents unprovided personal information.
  */
 export function extractEntities(query: string): ExtractedEntities {
   const entities: ExtractedEntities = {};
-  const q = query.trim();
+  const q = query.trim().replace(/(?:대학원(?:생)?|학부(?:생)?|석사|박사|의대|치대|약대)\s*(?:말고|아니고|가\s*아니라|이\s*아니라)/g, '');
 
   // 1. Student type (undergraduate vs graduate)
   if (/대학원|석사|박사|석박사|통합과정|특수대학원|연구지도/.test(q)) {
@@ -54,7 +67,7 @@ export function extractEntities(query: string): ExtractedEntities {
 
   // 3. Graduation deferred status
   if (/졸업유예|학사학위취득유예|졸업\s*유예|유예자|유예\s*중/.test(q)) {
-    entities.isGraduationDeferred = true;
+    entities.isGraduationDeferred = !DEFERRAL_NEGATION_RE.test(q);
   }
 
   // 4. Campus
@@ -63,7 +76,7 @@ export function extractEntities(query: string): ExtractedEntities {
 
   // 5. College / department
   for (const col of COLLEGES) {
-    if (q.includes(col)) {
+    if (q.includes(col) && !isNegatedCollege(q, col)) {
       entities.collegeOrDept = col;
       break;
     }

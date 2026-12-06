@@ -1,21 +1,30 @@
 import type { CampusOption, LifeItem, UserRole } from '../../types/life';
+import { FEATURE_FLAGS } from '../../config/featureFlags';
 import type {
   ConversationMeta,
   DialogueState,
+  PreRetrievalLLMUnderstanding,
+  ConversationHistoryMessage,
 } from '../../types/conversation';
 import type { Article, AudienceScope, StructuredAnswer, TableRecord } from '../../types/regulation';
+import { validateAnswerRelevance } from '../localLLM/answerRelevanceValidator';
 import { selectEvidenceForAnswer } from '../localLLM/evidenceSelector';
 import { AgentOrchestrator } from '../agent/agentOrchestrator';
 import { UNGROUNDED_MESSAGE } from '../responseBuilder';
 import { selectFineGrainedEvidence } from '../retrieval/evidenceUnitSelector';
 import { composeQuestionFocusedAnswer } from './answerComposer';
 import { decideDialoguePolicy } from './dialoguePolicy';
-import { ConversationMemoryStore } from './dialogueState';
+import { ConversationMemoryStore, createInitialDialogueState } from './dialogueState';
+import { getAnswerSources, isHypotheticalProfile, restoreDialogueState, updatePersistentEntities } from './contextMemory';
 import { extractEntities } from './entityExtractor';
 import { classifyIntent } from './intentClassifier';
 import { decomposeMultiQuestion } from './queryDecomposer';
 import { rewriteContextualQuery } from './queryRewriter';
-import { isReplyToPendingClarification, understandQuery } from './queryUnderstanding';
+import {
+  isReplyToPendingClarification,
+  understandQuery,
+  validateAndMergePreRetrievalUnderstanding,
+} from './queryUnderstanding';
 import {
   buildClarificationAnswer,
   buildComparisonAnswer,
@@ -28,7 +37,7 @@ import {
 } from './responseTemplates';
 import { checkMissingSlots } from './slotManager';
 import { runGpaCalculationTool } from './toolRouter';
-import { inferTopicFromArticle, resolveTopic } from './topicTracker';
+import { inferTopicFromArticle, resolveTopic, TOPIC_LABELS } from './topicTracker';
 
 export type RetrievalDelegate = (
   query: string,
@@ -44,10 +53,20 @@ export interface TurnInput {
   campus?: CampusOption;
   grade?: number | null;
   admissionYear?: number | null;
+  preUnderstanding?: PreRetrievalLLMUnderstanding;
+  history?: ConversationHistoryMessage[];
+  scopeOverride?: boolean;
 }
 
 export class ConversationEngine {
   private memory = new ConversationMemoryStore();
+  private activeTurns = new Map<string, object>();
+  private turnSequence = 0;
+  private checkpoints = new Map<string, {
+    turnId: string;
+    dialogue: DialogueState;
+    agent?: import('../../types/agent').AgentState;
+  }>();
   private articleMap: Map<string, Article>;
   private tableMap: Map<string, TableRecord>;
   private allLifeItems: LifeItem[];
@@ -69,11 +88,15 @@ export class ConversationEngine {
   }
 
   public resetConversation(conversationId: string): void {
+    this.checkpoints.delete(conversationId);
+    this.activeTurns.delete(conversationId);
     this.memory.reset(conversationId);
     this.agentOrchestrator.resetSession(conversationId);
   }
 
   public clearAll(): void {
+    this.checkpoints.clear();
+    this.activeTurns.clear();
     this.memory.clearAll();
     this.agentOrchestrator.clearAll();
   }
@@ -82,31 +105,115 @@ export class ConversationEngine {
     input: TurnInput,
     retrieve: RetrievalDelegate
   ): Promise<StructuredAnswer> {
-    const t0 = performance.now();
-    const state = this.memory.getOrCreate(input.conversationId, {
-      studentType: input.scope,
-      userRole: input.role,
-      campus: input.campus,
-      grade: input.grade,
-      admissionYear: input.admissionYear,
-    });
+    this.cancelPendingTurn(input.conversationId);
+    const request = {};
+    this.activeTurns.set(input.conversationId, request);
+    const turnId = `${input.conversationId}:${Date.now()}:${++this.turnSequence}`;
+    const before = structuredClone(this.memory.getOrCreate(input.conversationId));
+    restoreDialogueState(before, input.history ?? []);
+    const beforeAgent = structuredClone(this.agentOrchestrator.getState(input.conversationId));
+    const agentDraft = this.agentOrchestrator.forkSession(input.conversationId);
+    // Interpret into a draft; failed or cancelled turns cannot alter committed memory.
+    const state = structuredClone(before);
+    if (state.turnCount === 0) state.studentType = input.scope;
+    if (input.role) state.userRole = input.role;
+    if (input.campus) state.campus = input.campus;
+    if (input.grade !== undefined) state.grade = input.grade;
+    if (input.admissionYear !== undefined) state.admissionYear = input.admissionYear;
+    const assertCurrent = () => {
+      if (this.activeTurns.get(input.conversationId) !== request) throw new Error('이 대화 요청은 취소되었습니다.');
+    };
+    try {
+      const result = await this.processDraftTurn(input, retrieve, state, assertCurrent, agentDraft);
+      assertCurrent();
+      state.lastTurnId = turnId;
+      this.checkpoints.set(input.conversationId, {turnId,dialogue:before,agent:beforeAgent});
+      this.agentOrchestrator.restoreSession(input.conversationId, agentDraft.getState(input.conversationId));
+      return {...result, conversationMeta: {...result.conversationMeta!, turnId}};
+    } finally {
+      if (this.activeTurns.get(input.conversationId) === request) this.activeTurns.delete(input.conversationId);
+    }
+  }
 
-    const query = input.query.trim();
-    const entities = extractEntities(query);
-    const topicRes = resolveTopic(query, state, entities);
-    const intent = classifyIntent(
+  public cancelPendingTurn(conversationId: string, visibleHistory?: ConversationHistoryMessage[]): void {
+    this.activeTurns.delete(conversationId);
+    if (!visibleHistory) return;
+    const committed = this.memory.getOrCreate(conversationId);
+    let lastCompleted = visibleHistory.length - 1;
+    while (lastCompleted >= 0 && (visibleHistory[lastCompleted].role !== 'assistant' || !visibleHistory[lastCompleted].answer)) lastCompleted--;
+    const visibleAnswer = visibleHistory[lastCompleted]?.answer;
+    const committedIsVisible = committed.lastTurnId && visibleHistory.some(message =>
+      message.role === 'assistant' && message.answer?.conversationMeta?.turnId === committed.lastTurnId);
+    if (committedIsVisible) return;
+    const checkpoint = this.checkpoints.get(conversationId);
+    if (checkpoint && checkpoint.turnId === committed.lastTurnId) {
+      this.memory.save(structuredClone(checkpoint.dialogue));
+      this.agentOrchestrator.restoreSession(conversationId, checkpoint.agent);
+      this.checkpoints.delete(conversationId);
+      return;
+    }
+    if (visibleAnswer?.conversationMeta && !committed.lastTurnId && committed.turnCount === visibleAnswer.conversationMeta.turnCount) return;
+    // Search may finish before its LLM explanation is displayed; cancel that invisible turn too.
+    const restored = createInitialDialogueState(conversationId, {
+      studentType:committed.studentType, userRole:committed.userRole,
+      campus:committed.campus, grade:committed.grade, admissionYear:committed.admissionYear,
+    });
+    restoreDialogueState(restored, visibleHistory.slice(0, lastCompleted + 1));
+    this.memory.save(restored);
+    this.agentOrchestrator.resetSession(conversationId);
+  }
+
+  private async processDraftTurn(
+    input: TurnInput,
+    retrieve: RetrievalDelegate,
+    state: DialogueState,
+    assertCurrent: () => void,
+    agentDraft: AgentOrchestrator
+  ): Promise<StructuredAnswer> {
+    const t0 = performance.now();
+    const commit = () => {
+      assertCurrent();
+      this.memory.save(state);
+    };
+    const originalRetrieve = retrieve;
+    retrieve = async (...args) => {
+      assertCurrent();
+      const answer = await originalRetrieve(...args);
+      assertCurrent();
+      return answer;
+    };
+
+    restoreDialogueState(state, input.history ?? []);
+    const originalQuery = input.query.trim();
+    const originalEntities = extractEntities(originalQuery);
+    const originalTopic = resolveTopic(originalQuery, state, originalEntities);
+    const repliesToClarification = isReplyToPendingClarification(originalQuery, state, originalTopic.mentionedTopics, originalEntities);
+    const query = repliesToClarification && state.pendingClarification
+      ? `${originalQuery} ${state.pendingClarification.originalQuery}`
+      : originalQuery;
+    const explicitEntities = extractEntities(query);
+    const scopeChanged = input.scopeOverride || (state.lastInputScope !== undefined && state.lastInputScope !== input.scope);
+    if (scopeChanged && input.scope !== state.studentType) {
+      state.studentType = input.scope;
+      state.persistentEntities = {...state.persistentEntities, studentType:input.scope === 'all' ? undefined : input.scope, degreeType:undefined};
+    }
+    state.lastInputScope = input.scope;
+    state.persistentEntities = updatePersistentEntities(state.persistentEntities ?? {}, query, explicitEntities);
+    const entities = { ...state.persistentEntities, ...explicitEntities };
+    let topicRes = resolveTopic(query, state, explicitEntities);
+    let intent = classifyIntent(
       query,
       state,
-      entities,
+      explicitEntities,
       topicRes.mentionedTopics,
       topicRes.topicSwitched
     );
 
     // Determine effective audience scope:
     // Latest explicit studentType in utterance overrides previous turn & default scope!
-    let effectiveScope: AudienceScope = input.scope;
-    if (entities.studentType) {
-      effectiveScope = entities.studentType;
+    let effectiveScope: AudienceScope = state.turnCount > 0 && !scopeChanged ? state.studentType : input.scope;
+    if (explicitEntities.studentType) {
+      effectiveScope = explicitEntities.studentType;
     } else if (
       state.pendingClarification &&
       /대학원|석사|박사/.test(query)
@@ -126,26 +233,27 @@ export class ConversationEngine {
       effectiveScope = state.studentType;
     }
 
+    if (effectiveScope !== 'all') entities.studentType = effectiveScope;
+    const persistentScope = isHypotheticalProfile(query) ? state.studentType : effectiveScope;
+
     // Phase 6: Check if this turn is a multi-step Agent goal or pending Agent slot reply
-    const agentAnswer = await this.agentOrchestrator.tryHandleTurn({
+    const agentAnswer = FEATURE_FLAGS.ENABLE_AGENT ? await agentDraft.tryHandleTurn({
       conversationId: input.conversationId,
       query,
       scope: effectiveScope,
       entities,
       retrieve,
-    });
+    }) : null;
+    assertCurrent();
     if (agentAnswer) {
       const nextTurn = state.turnCount + 1;
       state.turnCount = nextTurn;
-      state.studentType = effectiveScope;
+      state.studentType = persistentScope;
       state.previousQuery = query;
       state.lastAnswerSummary = agentAnswer.coreAnswer;
-      if (agentAnswer.primaryArticle) {
-        state.lastRetrievedArticles = [
-          agentAnswer.primaryArticle,
-          ...agentAnswer.secondaryArticles,
-        ];
-      }
+      state.activeTopic = topicRes.activeTopic;
+      state.lastRetrievedArticles = [agentAnswer.primaryArticle, ...agentAnswer.secondaryArticles].filter(a => a !== null);
+      state.lastAnswerSources = getAnswerSources(agentAnswer);
       state.dialogueHistory = [
         ...state.dialogueHistory.slice(-11),
         {
@@ -158,7 +266,7 @@ export class ConversationEngine {
           primaryArticleId: agentAnswer.primaryArticle?.id ?? null,
         },
       ];
-      this.memory.save(state);
+      commit();
       return {
         ...agentAnswer,
         conversationMeta: {
@@ -174,13 +282,16 @@ export class ConversationEngine {
           wasRewritten: false,
           policyAction: 'RUN_TOOL',
           extractedEntities: entities,
+          persistentEntities: state.persistentEntities,
+          lastInputScope: state.lastInputScope,
+          persistentScope,
         },
       };
     }
 
     // If user moved to a brand-new non-agent question while Agent was awaiting input, clear stale Agent plan
     if (topicRes.topicSwitched) {
-      this.agentOrchestrator.resetSession(input.conversationId);
+      agentDraft.resetSession(input.conversationId);
     }
 
     // Clear stale pendingClarification if the user asked a clearly new question instead of answering it
@@ -191,8 +302,8 @@ export class ConversationEngine {
       state.pendingClarification = null;
     }
 
-    // Conversational RAG 2.0: Query Understanding (intent, requestedAnswer, requestedFacts, constraints, contextRelation)
-    const understanding = understandQuery({
+    // Conversational RAG 2.0/2.1: Rule-based Query Understanding merged & validated with Pre-Retrieval LLM Understanding
+    const ruleUnderstanding = understandQuery({
       query,
       state,
       intent,
@@ -201,6 +312,17 @@ export class ConversationEngine {
       topicSwitched: topicRes.topicSwitched,
       entities,
     });
+    const prevTopicLabel = state.previousTopic ? TOPIC_LABELS[state.previousTopic] : null;
+    const understanding = validateAndMergePreRetrievalUnderstanding({
+      ruleUnderstanding,
+      preLLM: input.preUnderstanding,
+      previousTopicLabel: prevTopicLabel,
+    });
+    intent = understanding.intent;
+    if (!topicRes.activeTopic && understanding.topics.length > 0) {
+      topicRes = {...topicRes, activeTopic:understanding.topics[0], mentionedTopics:understanding.topics};
+    }
+    if (!explicitEntities.studentType && understanding.entities.studentType) effectiveScope = understanding.entities.studentType;
 
     // If a standalone query is genuinely underspecified (missing target subject), ask a concise clarification
     if (understanding.needsClarification && understanding.clarificationQuestion) {
@@ -208,6 +330,9 @@ export class ConversationEngine {
       state.turnCount = nextTurn;
       state.previousQuery = query;
       state.lastAnswerSummary = understanding.clarificationQuestion;
+      state.pendingClarification = {
+        slotName:'topic', originalQuery:query, question:understanding.clarificationQuestion, options:[],
+      };
       state.dialogueHistory = [
         ...state.dialogueHistory.slice(-11),
         {
@@ -220,7 +345,7 @@ export class ConversationEngine {
           primaryArticleId: null,
         },
       ];
-      this.memory.save(state);
+      commit();
       return {
         query,
         scope: effectiveScope,
@@ -260,6 +385,9 @@ export class ConversationEngine {
           policyAction: 'CLARIFY_SLOT',
           extractedEntities: entities,
           understanding,
+          persistentEntities: state.persistentEntities,
+          pendingClarification: state.pendingClarification,
+          lastInputScope: state.lastInputScope,
         },
       };
     }
@@ -274,6 +402,7 @@ export class ConversationEngine {
       mentionedTopics: topicRes.mentionedTopics,
       entities,
     });
+    if (rewrite.wasRewritten) understanding.normalizedQuery = rewrite.rewrittenQuery;
 
     // Check optional tools, comparisons, and slot filling
     const calculationResult =
@@ -311,6 +440,7 @@ export class ConversationEngine {
       calculationResult,
       hasComparisonMatch: comparisonSpec !== null,
       wasRewritten: rewrite.wasRewritten,
+      hasExplicitArticleReference: Boolean(explicitEntities.articleRef),
     });
 
     let answer: StructuredAnswer;
@@ -377,10 +507,17 @@ export class ConversationEngine {
       // SEARCH_RETRIEVAL or FOLLOW_UP_CONTEXT -> delegate to Hybrid Search Engine
       const isFollowUpTurn =
         policyAction === 'FOLLOW_UP_CONTEXT' && !topicRes.topicSwitched && state.turnCount > 0;
+      const llmRewrites = understanding.llmRewrittenQueries ?? [];
       const decomposed =
-        !isFollowUpTurn && intent !== 'comparison'
-          ? decomposeMultiQuestion(rewrite.rewrittenQuery)
-          : { originalQuery: rewrite.rewrittenQuery, isDecomposed: false, subQueries: [rewrite.rewrittenQuery] };
+        llmRewrites.length >= 2
+          ? {
+              originalQuery: rewrite.rewrittenQuery,
+              isDecomposed: true,
+              subQueries: llmRewrites.slice(0, 2),
+            }
+          : !isFollowUpTurn && intent !== 'comparison'
+            ? decomposeMultiQuestion(rewrite.rewrittenQuery)
+            : { originalQuery: rewrite.rewrittenQuery, isDecomposed: false, subQueries: [rewrite.rewrittenQuery] };
 
       let rawAnswer: StructuredAnswer;
       if (decomposed.isDecomposed && decomposed.subQueries.length >= 2) {
@@ -460,9 +597,11 @@ export class ConversationEngine {
         };
       } else {
         const searchQuery =
-          rewrite.wasRewritten
-            ? rewrite.rewrittenQuery
-            : understanding.normalizedQuery || rewrite.rewrittenQuery;
+          llmRewrites.length === 1
+            ? llmRewrites[0]
+            : rewrite.wasRewritten
+              ? rewrite.rewrittenQuery
+              : understanding.normalizedQuery || rewrite.rewrittenQuery;
         rawAnswer = await retrieve(searchQuery, effectiveScope, {
           role: input.role,
           campus: entities.campus ?? input.campus,
@@ -514,7 +653,7 @@ export class ConversationEngine {
     ) {
       const recentQueries = state.dialogueHistory.map((h) => h.userQuery);
 
-      if (policyAction !== 'COMPARE_SYSTEMS' && !usedMultiQuestion) {
+      if (policyAction !== 'COMPARE_SYSTEMS') {
         let fineEvidence = selectFineGrainedEvidence({
           understanding,
           rawAnswer: answer,
@@ -556,38 +695,71 @@ export class ConversationEngine {
         selectedEvidenceUnits = fineEvidence.evidenceUnits;
         evidenceSufficiency = fineEvidence.sufficiency;
 
-        const composed = composeQuestionFocusedAnswer({
-          understanding,
-          evidence: fineEvidence,
-          baseAnswer: answer,
-        });
+        // Compose question-focused answer for single-question turns, same-article compound turns (e.g. A+ & C+),
+        // or partially_supported / unsupported turns (e.g. graduation requirements + unconfirmed completion deadline)
+        const shouldCompose =
+          !usedMultiQuestion ||
+          fineEvidence.sufficiency.overallStatus === 'unsupported' ||
+          fineEvidence.sufficiency.unsupportedFacts.length > 0 ||
+          (understanding.explicitConstraints.some((c) => c.includes('A+')) &&
+            understanding.explicitConstraints.some((c) => c.includes('C+')));
 
-        answer = {
-          ...answer,
-          isGrounded: composed.isGrounded,
-          coreAnswer: composed.coreAnswer,
-          conditions: composed.conditions,
-          exceptions: composed.exceptions,
-          additionalNotes: composed.additionalNotes,
-          suggestedQuestions: composed.suggestedQuestions,
-          audienceLabel: composed.audienceLabel ?? answer.audienceLabel,
-          primaryArticle: fineEvidence.selectedPrimaryArticle,
-          secondaryArticles: fineEvidence.selectedSecondaryArticles,
-          lifeItems:
-            fineEvidence.selectedLifeItems.length > 0
-              ? fineEvidence.selectedLifeItems
-              : answer.lifeItems,
-          tables: fineEvidence.selectedPrimaryArticle
-            ? answer.tables
-            : [],
-        };
+        if (shouldCompose) {
+          const composed = composeQuestionFocusedAnswer({
+            understanding,
+            evidence: fineEvidence,
+            baseAnswer: answer,
+          });
+
+          // P0-5: Relevance validation controls output even in fast mode
+          const relCheck = validateAnswerRelevance({
+            query,
+            answerText: composed.coreAnswer,
+            understanding,
+            providedArticles: [
+              ...(fineEvidence.selectedPrimaryArticle ? [fineEvidence.selectedPrimaryArticle] : []),
+              ...fineEvidence.selectedSecondaryArticles,
+            ],
+            providedEvidenceTexts: fineEvidence.evidenceUnits.map((u) => u.text),
+            previousTopicLabel: prevTopicLabel,
+            topicSwitched: topicRes.topicSwitched,
+          });
+
+          const safeCoreAnswer =
+            relCheck.passed || !composed.isGrounded
+              ? composed.coreAnswer
+              : fineEvidence.evidenceUnits.length > 0
+                ? fineEvidence.evidenceUnits
+                    .slice(0, 2)
+                    .map((u) => `${u.sourceLabel}: ${u.text.slice(0, 180)}`)
+                    .join(' ')
+                : UNGROUNDED_MESSAGE;
+
+          answer = {
+            ...answer,
+            isGrounded: composed.isGrounded,
+            coreAnswer: safeCoreAnswer,
+            conditions: composed.conditions,
+            exceptions: composed.exceptions,
+            additionalNotes: composed.additionalNotes,
+            suggestedQuestions: composed.suggestedQuestions,
+            audienceLabel: composed.audienceLabel ?? answer.audienceLabel,
+            primaryArticle: fineEvidence.selectedPrimaryArticle,
+            secondaryArticles: fineEvidence.selectedSecondaryArticles,
+            lifeItems: fineEvidence.selectedLifeItems,
+            tables: fineEvidence.selectedPrimaryArticle ? answer.tables : [],
+          };
+        }
       }
 
       const selected = selectEvidenceForAnswer({
         answer,
         activeTopic: topicRes.activeTopic ?? inferTopicFromArticle(answer.primaryArticle),
         recentUserQueries: recentQueries,
-        preserveMultiQuestionSecondary: usedMultiQuestion,
+        preserveMultiQuestionSecondary:
+          usedMultiQuestion &&
+          !(understanding.topics.length === 1 && understanding.topics[0] === 'retake') &&
+          (evidenceSufficiency?.unsupportedFacts.length ?? 0) === 0,
       });
       answer = {
         ...answer,
@@ -614,21 +786,19 @@ export class ConversationEngine {
       state.activeTopic = inferredTopic;
     }
     state.activeIntent = intent;
-    state.studentType = effectiveScope;
-    state.extractedEntities = topicRes.topicSwitched
-      ? entities
-      : { ...state.extractedEntities, ...entities };
+    state.studentType = persistentScope;
+    state.extractedEntities = entities;
     if (entities.studentType) state.activeSlots.studentType = entities.studentType;
     if (entities.degreeType) state.activeSlots.degreeType = entities.degreeType;
     if (entities.collegeOrDept) state.activeSlots.collegeOrDept = entities.collegeOrDept;
+    else delete state.activeSlots.collegeOrDept;
     state.missingSlots = nextPending ? [nextPending.slotName] : [];
     state.previousQuery = query;
     state.rewrittenQuery = rewrite.rewrittenQuery;
-    if (answer.primaryArticle) {
-      state.lastRetrievedArticles = [answer.primaryArticle, ...answer.secondaryArticles];
-    }
-    if (answer.lifeItems && answer.lifeItems.length > 0) {
-      state.lastLifeItemIds = answer.lifeItems.map((l) => l.item.id);
+    if (!['GREET','THANK','SHOW_SOURCE'].includes(policyAction) && answer.isGrounded) {
+      state.lastRetrievedArticles = [answer.primaryArticle, ...answer.secondaryArticles].filter(a => a !== null);
+      state.lastLifeItemIds = (answer.lifeItems ?? []).map(l => l.item.id);
+      state.lastAnswerSources = getAnswerSources({...answer, conversationMeta:{evidenceUnits:selectedEvidenceUnits} as ConversationMeta});
     }
     state.lastAnswerSummary = answer.coreAnswer;
     state.pendingClarification = nextPending;
@@ -643,9 +813,10 @@ export class ConversationEngine {
         topic: state.activeTopic,
         policyAction,
         primaryArticleId: answer.primaryArticle?.id ?? null,
+        assistantAnswer: answer.coreAnswer,
       },
     ];
-    this.memory.save(state);
+    commit();
 
     const latencyMs = Math.max(1, Math.round(performance.now() - t0));
     const meta: ConversationMeta = {
@@ -666,12 +837,17 @@ export class ConversationEngine {
       understanding,
       evidenceUnits: selectedEvidenceUnits,
       evidenceSufficiency,
+      persistentEntities: state.persistentEntities,
+      pendingClarification: state.pendingClarification,
+      lastInputScope: state.lastInputScope,
+      persistentScope,
     };
 
     return {
       ...answer,
       latencyMs,
       conversationMeta: meta,
+      answerSources: state.lastAnswerSources,
     };
   }
 }

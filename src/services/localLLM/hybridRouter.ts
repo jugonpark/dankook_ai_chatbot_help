@@ -54,7 +54,25 @@ export function decideHybridRoute(params: {
     };
   }
 
-  if (!phase4Answer.isGrounded || !phase4Answer.primaryArticle) {
+  // P0-3: Route by direct answer evidence sufficiency, NOT by requiring primaryArticle!
+  // Valid official life items or verified notices alone are sufficient; conversely,
+  // an unrelated article with unsupported sufficiency must NOT trigger confident LLM generation.
+  const sufficiency = phase4Answer.conversationMeta?.evidenceSufficiency;
+  const evidenceUnits = phase4Answer.conversationMeta?.evidenceUnits ?? [];
+  const hasOfficialEvidence =
+    Boolean(phase4Answer.primaryArticle) ||
+    evidenceUnits.length > 0 ||
+    (phase4Answer.lifeItems?.length ?? 0) > 0;
+
+  if (sufficiency?.overallStatus === 'unsupported') {
+    return {
+      useLocalLLM: false,
+      useLLMQueryUnderstanding: false,
+      reason: '질문에 대한 직접 답변 근거가 불충분(unsupported)하여 확정 생성 생략',
+    };
+  }
+
+  if (!phase4Answer.isGrounded || !hasOfficialEvidence) {
     return {
       useLocalLLM: false,
       useLLMQueryUnderstanding: false,

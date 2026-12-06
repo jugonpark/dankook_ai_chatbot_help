@@ -80,9 +80,14 @@ export function usePersonalAcademic() {
     demoRepoRef.current = null;
     demoAgentRef.current = null;
     setIsDemoMode(false);
-    const realSnap = await defaultPersonalRepo.loadSnapshot();
-    setSnapshot(realSnap);
-    setStorageError(null);
+    try {
+      const realSnap = await defaultPersonalRepo.loadSnapshot();
+      setSnapshot(realSnap);
+      setStorageError(null);
+    } catch (err) {
+      setSnapshot(createEmptySnapshot());
+      setStorageError(err instanceof Error ? err.message : '로컬 저장소를 불러오지 못했습니다.');
+    }
   }, []);
 
   const summary = useMemo(

@@ -31,7 +31,7 @@ export type LLMWorkerResponse =
       latencyMs: number;
       tokensPerSec?: number;
     }
-  | { type: 'GENERATE_ERROR'; requestId: string; error: string; cancelled?: boolean };
+  | { type: 'GENERATE_ERROR'; requestId: string; error: string; cancelled?: boolean; deviceLost?: boolean };
 
 let engine: MLCEngine | null = null;
 let loadedModelId: string | null = null;
@@ -191,21 +191,22 @@ async function handleGenerate(
       post({ type: 'GENERATE_ERROR', requestId, error: '생성이 취소되었습니다.', cancelled: true });
       return;
     }
-    // If GPU device lost or OOM during inference, unload cleanly
-    if (/device\s*lost|memory|oom/i.test(msg)) {
+    // F11: If GPU device lost, external instance lost, or OOM during inference, unload cleanly & notify UI
+    const isDeviceLost = /device\s*lost|instance\s*reference\s*no\s*longer\s*exists|memory|oom|gpu/i.test(msg);
+    if (isDeviceLost) {
       await unloadCurrentEngine();
       post({
         type: 'PROGRESS',
         progress: {
           status: 'fallback',
           progress: 0,
-          message: 'GPU 오류로 빠른 대화 모드로 전환되었습니다.',
+          message: 'GPU 메모리 부족 또는 장치 손실로 로컬 AI가 중단되어 빠른 대화 모드로 전환했습니다.',
           activeModelId: null,
           errorDetail: msg,
         },
       });
     }
-    post({ type: 'GENERATE_ERROR', requestId, error: msg });
+    post({ type: 'GENERATE_ERROR', requestId, error: msg, deviceLost: isDeviceLost });
   }
 }
 

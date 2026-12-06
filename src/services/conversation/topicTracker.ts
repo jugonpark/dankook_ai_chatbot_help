@@ -145,12 +145,13 @@ export function resolveTopic(
     };
   }
 
-  // Special case 3: "휴학생도 사용할 수 있나?" / "졸업생도 돼?" while discussing benefits/services -> keep active topic!
+  // Special case 3 (F01): "휴학생도?" / "휴학생도 사용할 수 있나?" / "졸업생은?" while discussing benefits/services -> keep active topic!
   if (
     mentioned.length === 1 &&
     mentioned[0] === 'leave_of_absence' &&
-    /휴학생도|휴학\s*중에도|휴학\s*상태에서도/.test(query) &&
-    /(?:사용|이용|쓸|설치|신청|가능|돼|되나|받을|혜택)/.test(query) &&
+    /휴학생|휴학\s*중|휴학\s*상태/.test(query) &&
+    (/(?:사용|이용|쓸|설치|신청|가능|돼|되나|받을|혜택)/.test(query) ||
+      /^(?:그럼\s*)?(?:휴학생|휴학\s*중|휴학\s*상태)(?:도|은|는|이면)?\??$/.test(query.trim())) &&
     state.activeTopic &&
     ['student_benefit', 'scholarship', 'certificate', 'career', 'extracurricular'].includes(state.activeTopic)
   ) {
@@ -187,11 +188,13 @@ export function resolveTopic(
   // No explicit topic in utterance: carry over activeTopic ONLY if utterance is elliptical/contextual
   // (never force-keep an unrelated previous topic when the user asks a long self-contained new question)
   const isEllipticalOrContextual =
-    query.trim().length <= 24 ||
+    /두\s*(?:제도|개|가지)|둘.*차이|차이.*알려|비교해/.test(query) ||
+    (/(?:하면|해도|할\s*때|이면|한다면)/.test(query) && /등록금|수강|학점|성적|신청|탈락|불합격|환불/.test(query)) ||
+    /^(?:최대|최소|몇|얼마|가능|언제|어디|신청|기한|기간|서류|예외|조건|한도|A\+|B\+|C\+|F)/i.test(query.trim()) ||
     /^(?:그럼|그러면|근데|그런데|혹시|아니|아뇨|말고|거기|그거|그건|이거|이건|어디서|언제까지|며칠|몇\s*번|몇\s*회)/.test(
       query.trim()
     ) ||
-    /(?:은\??|는\??|도\s*(?:가능|돼|되나|사용|이용|포함|해당)|수업은|과목은|경우는|어디서|언제까지)/.test(
+    /(?:도\s*(?:가능|돼|되나|사용|이용|포함|해당)|수업은|과목은|경우는|어디서|언제까지)/.test(
       query.trim()
     ) ||
     Boolean(entities.degreeType || entities.studentType || entities.courseGrade || entities.collegeOrDept) ||

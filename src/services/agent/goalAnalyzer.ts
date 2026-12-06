@@ -55,7 +55,7 @@ export function extractAgentParameters(
 
   // Explicit labeled credit extraction (distinguish current/earned vs remaining vs retake/waive)
   const curCreditsMatch = query.match(
-    /(?:현재|지금|기존|이수|취득)\s*(?:학점|평점학점|취득학점)?\s*(?:이|가|은|는)?\s*(-?\d{1,3})\s*학점/
+    /(?:현재|지금까지|지금|기존|이수|취득)\s*(?:학점|평점학점|취득학점)?\s*(?:이|가|은|는)?\s*(-?\d{1,3})\s*학점/
   );
   const remCreditsMatch = query.match(
     /(?:남은|잔여|앞으로|추가|다음\s*학기)\s*(?:수강|평점)?\s*(?:학점)?\s*(?:이|가|은|는)?\s*(-?\d{1,3})\s*학점/
@@ -71,6 +71,11 @@ export function extractAgentParameters(
   } else if (allCreditNums.length >= 1 && !remCreditsMatch) {
     params.currentGpaCredits = allCreditNums[0];
     params.earnedCredits = allCreditNums[0];
+  } else if (remCreditsMatch && allCreditNums.length >= 2) {
+    const remVal = Number(remCreditsMatch[1]);
+    const otherCredit = allCreditNums.find((n) => n !== remVal) ?? allCreditNums[0];
+    params.currentGpaCredits = otherCredit;
+    params.earnedCredits = otherCredit;
   }
 
   if (remCreditsMatch) {

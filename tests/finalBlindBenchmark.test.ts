@@ -84,9 +84,9 @@ function p95(values: number[]): number {
   return Number(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))].toFixed(2));
 }
 
-describe('Phase 5.8 Held-Out Final Blind Benchmark (52 unseen queries, frozen pipeline)', () => {
+describe('Regression evaluation on the previously held-out 52-query set', () => {
   it(
-    'evaluates Baseline C (Hybrid) vs Final G (Hybrid+MQ+Rerank+KG) on 52 blind queries without tuning',
+    'compares C and G on 52 previously published queries; this rerun is not a new blind evaluation',
     async () => {
       env.allowRemoteModels = false;
       env.allowLocalModels = true;
@@ -120,7 +120,7 @@ describe('Phase 5.8 Held-Out Final Blind Benchmark (52 unseen queries, frozen pi
       }
 
       async function evaluatePipeline(mode: 'C_hybrid_baseline' | 'G_final_pipeline') {
-        const engine = new ConversationEngine(articleMap);
+        const engine = new ConversationEngine(articleMap, tableMap, lifeItems);
 
         async function retrieve(query: string, scope: AudienceScope) {
           const t0 = performance.now();
@@ -286,8 +286,8 @@ describe('Phase 5.8 Held-Out Final Blind Benchmark (52 unseen queries, frozen pi
 
       const report = {
         generatedAt: new Date().toISOString(),
-        dataset: 'data/evaluation/final_blind_52_queries.json (52 truly held-out blind queries)',
-        note: 'Single-pass blind evaluation on frozen pipeline. Zero rules or weights were adjusted using these queries.',
+        dataset: 'data/evaluation/final_blind_52_queries.json (52 previously held-out queries, now a regression set)',
+        note: 'Regression rerun after reliability changes. These queries and their failures have been inspected; this is not a new blind or single-pass evaluation.',
         baseline_C_hybrid: baseline,
         final_G_pipeline: finalG,
       };
@@ -295,7 +295,7 @@ describe('Phase 5.8 Held-Out Final Blind Benchmark (52 unseen queries, frozen pi
       fs.mkdirSync(path.dirname(REPORT_PATH), { recursive: true });
       fs.writeFileSync(REPORT_PATH, JSON.stringify(report, null, 2), 'utf-8');
 
-      console.log('\n[Phase 5.8 Held-Out 52-Query Blind Benchmark]');
+      console.log('\n[Previously Held-Out 52-Query Regression Evaluation]');
       console.table({
         C_hybrid_baseline: baseline.summary,
         G_final_pipeline: finalG.summary,

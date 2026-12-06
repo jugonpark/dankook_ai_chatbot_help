@@ -30,6 +30,7 @@ export function validateGroundedOutput(params: {
   expectedScope: AudienceScope;
   allowedFactIds: string[];
   calculationNumbers?: string[];
+  extraGroundTruthTexts?: string[];
 }): EvidenceValidationReport {
   const {
     output,
@@ -38,19 +39,30 @@ export function validateGroundedOutput(params: {
     expectedScope,
     allowedFactIds,
     calculationNumbers = [],
+    extraGroundTruthTexts = [],
   } = params;
 
   const violations: EvidenceViolation[] = [];
   const fullText = `${output.naturalExplanation} ${output.cautionNote ?? ''}`;
 
-  // Build combined ground-truth corpus from retrieved active articles
+  // Build combined ground-truth corpus from retrieved active articles + selected official EvidenceUnits
   const retrievedActive = retrievedArticles.filter((a) => a.status === 'active');
-  const groundTruthText = retrievedActive
-    .map(
+  const groundTruthText = [
+    ...retrievedActive.map(
       (a) =>
         `${a.regulation_name} ${a.article_number} ${a.article_title} ${a.summary} ${a.display_text} ${a.conditions.join(' ')} ${a.exceptions.join(' ')}`
-    )
-    .join(' ');
+    ),
+    ...extraGroundTruthTexts,
+  ].join(' ');
+
+  // Validate grade eligibility as a claim, even if the cited article and numbers are valid.
+  const falseRetakeEligibility = fullText.split(/[.!?\n]/).some(sentence =>
+    /(?:^|\s)[AB]\+?\s*(?:과목|성적|교과목|등급|도|은|는)/i.test(sentence) &&
+    /재수강/.test(sentence) && /할\s*수\s*있|가능|대상|허용|인정/.test(sentence) &&
+    !/불가|불허|할\s*수\s*없|대상.*아니|되지\s*않|제외/.test(sentence));
+  if (/C\+\s*이하/i.test(groundTruthText) && /동일과목\s*재수강/.test(groundTruthText) && falseRetakeEligibility) {
+    violations.push({rule:'USER_CONDITION_MISMATCH',detail:'재수강 대상 성적 C+ 이하와 모순되는 자격 주장이 포함되었습니다.'});
+  }
 
   // 1. Deleted article usage check
   for (const a of retrievedArticles) {

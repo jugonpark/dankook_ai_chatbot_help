@@ -51,9 +51,12 @@ export function AboutPage({ manifest, regulations }: AboutPageProps) {
             개인정보 처리 방식
           </div>
           <p className="text-xs leading-relaxed text-slate-600">
-            회원가입, 로그인, 개인정보 수집 기능이 없습니다. 사용자가 입력하는 질문은 외부 서버로
-            전송되지 않고 브라우저 메모리에서만 처리됩니다. 최근 확인한 조항 목록만 사용자의 로컬
-            브라우저(<code>localStorage</code>)에 저장됩니다.
+            회원가입, 로그인, 외부 서버 전송 기능이 없습니다. 모든 질문 처리와 온디바이스 AI 추론은
+            사용자 브라우저 내부에서만 실행됩니다. 편의를 위해 <strong>최근 대화·즐겨찾기·프로필·최근 확인 조항</strong>은
+            브라우저 <code>localStorage</code>에, <strong>MY 단잇 성적·시간표·과제·목표</strong>는
+            브라우저 <code>IndexedDB</code>에, 선택 다운로드한 로컬 AI 모델은 브라우저 캐시에 로컬
+            보관됩니다. 설정(최근 대화 삭제), MY 단잇 백업 탭(개인 기록 삭제), AI 설정(캐시 삭제)에서
+            언제든 삭제할 수 있으며 시크릿 모드에서는 창 종료 시 저장 데이터가 초기화될 수 있습니다.
           </p>
         </div>
       </div>
@@ -128,8 +131,9 @@ export function AboutPage({ manifest, regulations }: AboutPageProps) {
             내규·장학규정·생활관 규정·학과별 내규는 포함되어 있지 않습니다.
           </li>
           <li>
-            외부 생성형 LLM을 사용하지 않으므로 복잡한 개인 상황의 법규 해석이나 다중 문맥 추론은
-            지원하지 않으며, 검색된 근거 조항과 검수 요약을 구조화하여 제공합니다.
+            외부 클라우드 AI API를 사용하지 않으며, 기본 빠른 대화(규칙·Hybrid RAG) 외에 기기가
+            지원할 경우 선택형 온디바이스 로컬 AI(WebGPU)를 브라우저에서 직접 실행할 수 있습니다.
+            로컬 AI 출력은 근거·적합성 검증을 통과하지 못하면 공식 검수 답변으로 자동 전환됩니다.
           </li>
           <li>
             중요한 학사 결정(휴·복학, 졸업, 재수강, 학점포기 등) 전에는 반드시 공식 규정관리시스템

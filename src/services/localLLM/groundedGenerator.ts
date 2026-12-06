@@ -1,5 +1,9 @@
 import type { AIMode, LocalLLMStatus } from '../../types/localLLM';
-import type { StructuredAnswer } from '../../types/regulation';
+import type { AudienceScope, StructuredAnswer } from '../../types/regulation';
+import type { CampusOption, UserRole } from '../../types/life';
+import type { ConversationEngine, RetrievalDelegate } from '../conversation/conversationEngine';
+import { runPreRetrievalLLMQueryUnderstanding } from '../conversation/queryUnderstanding';
+import { TOPIC_LABELS } from '../conversation/topicTracker';
 import { validateLLMOutputRelevance } from './answerRelevanceValidator';
 import { validateAnswerStyle } from './answerStyleValidator';
 import { buildGroundedContext } from './contextBuilder';
@@ -9,8 +13,6 @@ import { decideHybridRoute } from './hybridRouter';
 import { parseGroundedExplanationOutput } from './outputSchemas';
 import { GROUNDED_EXPLANATION_SYSTEM_PROMPT } from './promptTemplates';
 import { buildResponsePlan } from './responsePlanner';
-import { enhanceQueryUnderstandingWithLLM } from '../conversation/queryUnderstanding';
-import { TOPIC_LABELS } from '../conversation/topicTracker';
 
 export type LLMGenerateFn = (params: {
   systemPrompt: string;
@@ -36,6 +38,7 @@ export async function enhanceAnswerWithLocalLLM(params: {
   phase4Answer: StructuredAnswer;
   allArticleIds: Set<string>;
   recentUserQueries?: string[];
+  recentHistory?: import('../../types/conversation').ConversationHistoryMessage[];
   generate: LLMGenerateFn;
 }): Promise<StructuredAnswer> {
   const {
@@ -46,6 +49,7 @@ export async function enhanceAnswerWithLocalLLM(params: {
     phase4Answer,
     allArticleIds,
     recentUserQueries = [],
+    recentHistory = [],
     generate,
   } = params;
 
@@ -58,12 +62,20 @@ export async function enhanceAnswerWithLocalLLM(params: {
 
   const prunedAnswer: StructuredAnswer = {
     ...phase4Answer,
-    secondaryArticles: evidence.selectedArticles.slice(1),
-    lifeItems: evidence.filteredLifeItems,
+    secondaryArticles: phase4Answer.primaryArticle ? evidence.selectedArticles.slice(1) : [],
+    lifeItems:
+      phase4Answer.primaryArticle === null && (phase4Answer.lifeItems?.length ?? 0) > 0
+        ? phase4Answer.lifeItems
+        : evidence.filteredLifeItems,
     suggestedQuestions: evidence.filteredFollowUps,
   };
 
-  // Step 2: Hybrid Routing
+  // Preserve pre-retrieval LLM query understanding metadata (already executed BEFORE retrieve(), max 1 call)
+  const preUnderstanding = prunedAnswer.conversationMeta?.understanding;
+  const usedLLMQueryUnderstanding = preUnderstanding?.source === 'local-llm';
+  const preFallbackReason = preUnderstanding?.llmFallbackReason;
+
+  // Step 2: Hybrid Routing (sufficiency-based; does NOT require primaryArticle)
   const route = decideHybridRoute({ mode, llmStatus, query, phase4Answer: prunedAnswer });
   if (!route.useLocalLLM) {
     return {
@@ -74,21 +86,26 @@ export async function enhanceAnswerWithLocalLLM(params: {
         mode,
         routingReason: route.reason,
         validationPassed: true,
-        fallbackTriggered: false,
+        fallbackTriggered: Boolean(preFallbackReason),
+        fallbackReason: preFallbackReason,
+        usedLLMQueryUnderstanding,
       },
     };
   }
 
-  // Step 3: Response Planning & Compact Context
+  // Step 3: Response Planning & Compact Context (includes EvidenceUnits: table rows, life items, notices)
   const plan = buildResponsePlan({
     query,
-    intent: prunedAnswer.conversationMeta?.intent ?? 'explanation',
+    intent: preUnderstanding?.intent ?? prunedAnswer.conversationMeta?.intent ?? 'explanation',
     policyAction: prunedAnswer.conversationMeta?.policyAction ?? 'SEARCH_RETRIEVAL',
     answer: prunedAnswer,
-    selectedArticleCount: evidence.selectedArticles.length,
+    selectedArticleCount: Math.max(
+      evidence.selectedArticles.length,
+      prunedAnswer.conversationMeta?.evidenceUnits?.length ?? 0
+    ),
   });
 
-  const ctx = buildGroundedContext(query, prunedAnswer, evidence.selectedArticles, plan);
+  const ctx = buildGroundedContext(query, prunedAnswer, evidence.selectedArticles, plan, undefined, recentHistory);
   if (!ctx.ok) {
     return {
       ...prunedAnswer,
@@ -100,24 +117,14 @@ export async function enhanceAnswerWithLocalLLM(params: {
         validationPassed: true,
         fallbackTriggered: true,
         fallbackReason: ctx.reason,
+        usedLLMQueryUnderstanding,
       },
     };
   }
 
-  const allowedFactIds = ctx.facts.map((f) => f.factId);
+  const allowedFactIds = ctx.facts.flatMap((f) => [f.factId, f.articleId]);
   let lastFailReason = '';
   let totalLatencyMs = 0;
-  let usedLLMQueryUnderstanding = false;
-
-  // Advanced AI mode: bounded 1-shot Local LLM Query Understanding (schema-validated, rule fallback)
-  if (route.useLLMQueryUnderstanding && prunedAnswer.conversationMeta?.understanding) {
-    const quRes = await enhanceQueryUnderstandingWithLLM({
-      ruleUnderstanding: prunedAnswer.conversationMeta.understanding,
-      recentHistory: recentUserQueries,
-      generate,
-    });
-    usedLLMQueryUnderstanding = quRes.usedLLM;
-  }
 
   const prevTopic = prunedAnswer.conversationMeta?.previousTopic;
   const previousTopicLabel = prevTopic ? TOPIC_LABELS[prevTopic] : null;
@@ -151,6 +158,10 @@ export async function enhanceAnswerWithLocalLLM(params: {
         allArticleIds,
         expectedScope: prunedAnswer.scope,
         allowedFactIds,
+        extraGroundTruthTexts: ctx.facts.map(
+          (f) =>
+            `${f.regulationLabel} ${f.summaryOrExcerpt} ${f.conditions.join(' ')} ${f.exceptions.join(' ')}`
+        ),
       });
       if (!evidenceCheck.passed) {
         lastFailReason = `근거 검증 실패(${evidenceCheck.violations.map((v) => v.rule).join(', ')})`;
@@ -181,11 +192,17 @@ export async function enhanceAnswerWithLocalLLM(params: {
         continue;
       }
 
-      // Passed BOTH EvidenceValidator and AnswerStyleValidator!
-      // Filter LLM follow-up suggestions against already-asked queries
+      // Passed ALL 3 validators (Evidence + Style + Relevance)!
+      // Filter LLM follow-up suggestions: must be actual questions (not statements/template leaks) and non-duplicate
       const askedLower = [query, ...recentUserQueries].map((s) => s.replace(/\s+/g, '').toLowerCase());
+      const QUESTION_LIKE_RE = /(?:\?$|나요|까요|인가요|되나요|하나요|있나요|있어|돼요|어때요|어떻게|무엇|얼마|몇|알려줘|알려주세요)/;
+      const TEMPLATE_NOISE_RE = /(?:핵심\s*예외|없으면\s*null|다음에\s*도움될|증빙서류\s*발급$)/i;
       const cleanLlmFollowUps = parsed.data.followUpSuggestions.filter((s) => {
-        const norm = s.replace(/\s+/g, '').toLowerCase();
+        const trimmedS = s.trim();
+        if (trimmedS.length < 5 || !QUESTION_LIKE_RE.test(trimmedS) || TEMPLATE_NOISE_RE.test(trimmedS)) {
+          return false;
+        }
+        const norm = trimmedS.replace(/\s+/g, '').toLowerCase();
         return !askedLower.some((a) => a.includes(norm) || norm.includes(a));
       });
       const mergedSuggestions = Array.from(
@@ -203,7 +220,7 @@ export async function enhanceAnswerWithLocalLLM(params: {
           validationPassed: true,
           fallbackTriggered: false,
           latencyMs: totalLatencyMs,
-          naturalExplanation: parsed.data.naturalExplanation,
+          naturalExplanation: [parsed.data.naturalExplanation, parsed.data.cautionNote].filter(Boolean).join(' '),
           usedLLMQueryUnderstanding,
           relevanceValidated: true,
         },
@@ -225,7 +242,7 @@ export async function enhanceAnswerWithLocalLLM(params: {
     }
   }
 
-  // Both attempts failed validation -> clean fallback to Phase 4 verified answer
+  // Both attempts failed validation -> clean fallback to Question-Focused verified answer
   return {
     ...prunedAnswer,
     localLLMMeta: {
@@ -235,8 +252,77 @@ export async function enhanceAnswerWithLocalLLM(params: {
       routingReason: route.reason,
       validationPassed: false,
       fallbackTriggered: true,
-      fallbackReason: lastFailReason,
+      fallbackReason: preFallbackReason ? `${preFallbackReason}; ${lastFailReason}` : lastFailReason,
       latencyMs: totalLatencyMs || undefined,
+      usedLLMQueryUnderstanding,
     },
   };
+}
+
+/**
+ * Unified end-to-end turn orchestrator mirroring App.tsx:
+ * 1) In 'advanced-ai' with ready LLM, runs Pre-Retrieval LLM Query Understanding ONCE before retrieve()
+ * 2) Passes preUnderstanding into ConversationEngine.processTurn() -> retrieve()
+ * 3) Runs enhanceAnswerWithLocalLLM() using selected EvidenceUnits (without re-running query understanding)
+ */
+export async function runConversationalTurnWithLLM(params: {
+  engine: ConversationEngine;
+  retrieve: RetrievalDelegate;
+  conversationId: string;
+  query: string;
+  scope: AudienceScope;
+  role?: UserRole;
+  campus?: CampusOption;
+  mode: AIMode;
+  llmStatus: LocalLLMStatus;
+  modelId: string | null;
+  allArticleIds: Set<string>;
+  recentUserQueries?: string[];
+  generate: LLMGenerateFn;
+}): Promise<StructuredAnswer> {
+  const {
+    engine,
+    retrieve,
+    conversationId,
+    query,
+    scope,
+    role,
+    campus,
+    mode,
+    llmStatus,
+    modelId,
+    allArticleIds,
+    recentUserQueries = [],
+    generate,
+  } = params;
+
+  const preUnderstanding =
+    mode === 'advanced-ai'
+      ? llmStatus === 'ready'
+        ? await runPreRetrievalLLMQueryUnderstanding({
+            query,
+            recentHistory: recentUserQueries,
+            generate,
+          })
+        : {
+            usedLLM: false,
+            fallbackReason: `고급 AI 모델 미준비(${llmStatus}) — 규칙 기반 질문 이해로 폴백`,
+          }
+      : undefined;
+
+  const phase4Answer = await engine.processTurn(
+    { conversationId, query, scope, role, campus, preUnderstanding },
+    retrieve
+  );
+
+  return enhanceAnswerWithLocalLLM({
+    query,
+    mode,
+    llmStatus,
+    modelId,
+    phase4Answer,
+    allArticleIds,
+    recentUserQueries,
+    generate,
+  });
 }

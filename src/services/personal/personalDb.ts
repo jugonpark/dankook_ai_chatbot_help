@@ -170,15 +170,10 @@ export class PersonalAcademicRepository {
   }
 
   public async loadSnapshot(): Promise<PersonalAcademicSnapshot> {
-    try {
-      const stored = await this.backend.read();
-      if (!stored || stored.schemaVersion !== '1.0.0') {
-        return createEmptySnapshot();
-      }
-      return stored;
-    } catch {
-      return createEmptySnapshot();
-    }
+    const stored = await this.backend.read();
+    if (!stored) return createEmptySnapshot();
+    if (stored.schemaVersion !== '1.0.0') throw new Error('지원하지 않는 개인 데이터 버전입니다. 백업 후 복구해 주세요.');
+    return stored;
   }
 
   private appendLog(

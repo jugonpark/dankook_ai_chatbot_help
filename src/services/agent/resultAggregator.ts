@@ -198,7 +198,23 @@ export function aggregateAgentResults(params: {
       actionItems,
     };
   } else if (plan.goal === 'benefit_exploration' || plan.goal === 'scholarship_search') {
-    const items: ActionPlanItem[] = lifeHits.slice(0, 5).map((lh) => ({
+    const asksFreeSoftware =
+      plan.goal === 'benefit_exploration' &&
+      /(?:무료|소프트웨어|오피스|프로그램|sw)/i.test(query);
+    const asksLeaveEligibility = /휴학생|휴학\s*중/.test(query);
+
+    const filteredLifeHits = asksFreeSoftware
+      ? lifeHits.filter(
+          (lh) =>
+            lh.item.type === 'student_benefit' &&
+            !lh.item.id.includes('ALUMNI') &&
+            Boolean(lh.item.cost && /무료/.test(lh.item.cost) && !/유료/.test(lh.item.cost))
+        )
+      : lifeHits;
+
+    const effectiveLifeHits = filteredLifeHits.length > 0 ? filteredLifeHits : lifeHits;
+
+    const items: ActionPlanItem[] = effectiveLifeHits.slice(0, 5).map((lh) => ({
       id: `item-${lh.item.id}`,
       category: lh.item.type === 'scholarship' ? 'scholarship' : 'benefit',
       title: lh.item.title,
@@ -207,19 +223,41 @@ export function aggregateAgentResults(params: {
       sourceRef: lh.item.department,
     }));
 
-    coreAnswer =
-      plan.goal === 'scholarship_search'
-        ? `공식 등록된 장학금 제도 후보 ${items.length}건을 찾았어요. 실제 신청 가능 여부와 선발 기준은 매 학기 단국대 포털 장학 공지에서 확인해야 합니다.`
-        : `단국대학교 학생이 무료로 이용할 수 있는 공식 혜택·교내 서비스 ${items.length}건을 정리했어요. 항목별 공식 안내 페이지에서 바로 신청·설치할 수 있습니다.`;
+    if (plan.goal === 'scholarship_search') {
+      coreAnswer = `공식 등록된 장학금 제도 후보 ${items.length}건을 찾았어요. 실제 신청 가능 여부와 선발 기준은 매 학기 단국대 포털 장학 공지에서 확인해야 합니다.`;
+    } else if (asksFreeSoftware) {
+      const leaveDetails = asksLeaveEligibility
+        ? ' 휴학생 이용 조건은 제품별로 다릅니다: ' +
+          effectiveLifeHits
+            .slice(0, 5)
+            .map((lh) => {
+              const includesLeave =
+                lh.item.conditions.some((c) => /휴학생/.test(c)) || /휴학생/.test(lh.item.summary);
+              return includesLeave
+                ? `${lh.item.title}(휴학생 포함)`
+                : `${lh.item.title}(재학생 기준 기재, 휴학생 포함 여부는 ${lh.item.department} 확인 필요)`;
+            })
+            .join(', ') +
+          '.'
+        : '';
+      coreAnswer = `단국대학교 학생이 무료로 이용할 수 있는 공식 소프트웨어 혜택 ${items.length}건을 정리했어요(유료 증명발급·졸업생 안내 제외).${leaveDetails}`;
+    } else {
+      coreAnswer = `단국대학교 학생이 무료로 이용할 수 있는 공식 혜택·교내 서비스 ${items.length}건을 정리했어요. 항목별 공식 안내 페이지에서 바로 신청·설치할 수 있습니다.`;
+    }
 
     interactiveCard = {
       kind: 'benefits_summary',
-      title: plan.goal === 'scholarship_search' ? '단국대학교 장학금 제도 후보' : '무료 학생 혜택 및 교내 서비스',
+      title:
+        plan.goal === 'scholarship_search'
+          ? '단국대학교 장학금 제도 후보'
+          : asksFreeSoftware
+            ? '무료 학생 소프트웨어 혜택'
+            : '무료 학생 혜택 및 교내 서비스',
       headline: `공식 등록 정보 ${items.length}건 확인`,
       assumptions:
         plan.goal === 'scholarship_search'
           ? ['개별 소득분위·직전 학기 평점·신청 기간 충족 여부는 포털 장학 공지에서 확인해야 합니다.']
-          : ['일부 소프트웨어(MS 365, MATLAB 등)는 재학생 계정 기준이며 졸업 후 이용 범위가 달라집니다.'],
+          : ['일부 소프트웨어(MS 365, MATLAB, SPSS 등)는 재학생 계정 기준이며 휴학생·졸업생 이용 범위는 제품별로 다릅니다.'],
       actionItems: items,
     };
   } else {

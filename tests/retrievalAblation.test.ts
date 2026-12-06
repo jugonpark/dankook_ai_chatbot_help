@@ -155,7 +155,7 @@ describe('Phase 5.8 Retrieval Ablation Study (A through G with real ONNX multili
       const modeSummaries: Record<string, Record<string, number>> = {};
 
       for (const mode of modes) {
-        const engine = new ConversationEngine(articleMap);
+        const engine = new ConversationEngine(articleMap, tableMap, lifeItems);
 
         async function runRetrieve(query: string, scope: AudienceScope) {
           const t0 = performance.now();

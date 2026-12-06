@@ -84,7 +84,7 @@ export function validateAnswerRelevance(params: {
   // 1. Direct answer check for yes/no questions
   if (understanding?.requestedAnswer === 'yes_no') {
     const hasDirectVerdict =
-      /네,|아니요|가능합니다|가능해요|불가|어렵습니다|안\s*됩니다|할\s*수\s*있|할\s*수\s*없|포함됩니다|제외됩니다|제한|인정됩니다|부여되지\s*않/.test(
+      /네,|아니요|가능합니다|가능해요|불가|어렵습니다|안\s*됩니다|할\s*수\s*있|할\s*수\s*없|포함됩니다|제외됩니다|제한|인정됩니다|부여되지\s*않|확인해야|확인이\s*필요|확인할\s*수\s*없/.test(
         text
       );
     if (!hasDirectVerdict) {
@@ -130,11 +130,11 @@ export function validateAnswerRelevance(params: {
     }
   }
 
-  // 4. Claim-evidence polarity alignment (e.g., claiming "가능합니다" when evidence strictly states "불가/제외" for that constraint)
+  // 4. Claim-evidence polarity alignment (same-sentence check so sentence 2 "재학 중에만 가능" doesn't false-positive!)
   if (
     understanding?.explicitConstraints.some((c) => c.includes('졸업유예')) &&
-    /유예자.*불가|유예.*제외/.test(groundTruth) &&
-    /졸업유예.*가능합니다|유예자도.*가능/.test(text)
+    /유예자.*불가|유예자.*불허|유예.*제외/.test(groundTruth) &&
+    /졸업유예[^.?!]*가능합니다|유예자도[^.?!]*가능/.test(text)
   ) {
     violations.push({
       rule: 'CLAIM_EVIDENCE_MISMATCH',
@@ -144,13 +144,33 @@ export function validateAnswerRelevance(params: {
   if (
     /a\+/i.test(query) &&
     /최대\s*a\s*이하|a\s*이하/i.test(groundTruth) &&
-    /a\+.*(?:가능합니다|받을\s*수\s*있)/i.test(text) &&
+    /a\+[^.?!]*(?:가능합니다|받을\s*수\s*있)/i.test(text) &&
     !/받을\s*수\s*없/.test(text)
   ) {
     violations.push({
       rule: 'CLAIM_EVIDENCE_MISMATCH',
       detail: '공식 근거는 최대 A 이하이나 답변이 A+ 취득이 가능하다고 주장했습니다.',
     });
+  }
+  // F09: Required-document polarity contradiction (e.g., claiming "진단서 없이도 신청 가능" or "영수증만으로 가능"
+  // when evidence requires 진단서/진료확인서/입원확인서 — while STILL allowing valid substitute mention like 진료확인서/입원확인서)
+  if (/진단서|진료확인서|입원확인서/.test(groundTruth)) {
+    const sentences = text.split(/[.!?\n]/);
+    for (const s of sentences) {
+      const claimsWithoutCert =
+        /진단서\s*없이(?:도)?[^.?!]*(?:신청\s*가능|공결\s*가능|인정\s*가능|가능합|가능하|가능해)/.test(s) &&
+        !/(?:진료확인서|입원확인서|대신|대체)/.test(s);
+      const claimsReceiptOnlyEnough =
+        /영수증\s*만(?:으로)?(?:도)?[^.?!]*(?:신청\s*가능|공결\s*가능|인정\s*가능|가능합|충분)/.test(s) &&
+        !/(?:어렵|불가|없|안\s*됨|안\s*됩|부족|함께)/.test(s);
+      if (claimsWithoutCert || claimsReceiptOnlyEnough) {
+        violations.push({
+          rule: 'CLAIM_EVIDENCE_MISMATCH',
+          detail: '필수 증빙서류(진단서·진료확인서·입원확인서 등) 요건과 모순되는 주장이 포함되었습니다.',
+        });
+        break;
+      }
+    }
   }
 
   // 5. Numeric subject, unit, and comparison operator (이상/이하/초과/미만) integrity check

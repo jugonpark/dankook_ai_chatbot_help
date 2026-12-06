@@ -13,6 +13,7 @@ export function decideDialoguePolicy(params: {
   calculationResult: CalculationResultData | null;
   hasComparisonMatch: boolean;
   wasRewritten: boolean;
+  hasExplicitArticleReference?: boolean;
 }): DialoguePolicyAction {
   const { intent, state, clarification, calculationResult, hasComparisonMatch, wasRewritten } =
     params;
@@ -22,7 +23,7 @@ export function decideDialoguePolicy(params: {
   if (intent === 'out_of_scope') return 'OUT_OF_SCOPE';
   if (intent === 'calculation' && calculationResult) return 'RUN_TOOL';
   if (intent === 'comparison' && hasComparisonMatch) return 'COMPARE_SYSTEMS';
-  if (intent === 'source_request' && state.lastRetrievedArticles.length > 0) {
+  if (intent === 'source_request' && !params.hasExplicitArticleReference && state.turnCount > 0) {
     return 'SHOW_SOURCE';
   }
   if (clarification) return 'CLARIFY_SLOT';

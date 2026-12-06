@@ -29,6 +29,8 @@ export interface AgentTurnOptions {
 
 export class AgentOrchestrator {
   private states = new Map<string, AgentState>();
+  private resets = new Map<string, number>();
+  private generation = 0;
   private articleMap: Map<string, Article>;
 
   constructor(articleMap: Map<string, Article>) {
@@ -39,11 +41,26 @@ export class AgentOrchestrator {
     return this.states.get(conversationId);
   }
 
+  public forkSession(conversationId: string): AgentOrchestrator {
+    const draft = new AgentOrchestrator(this.articleMap);
+    const state = this.states.get(conversationId);
+    if (state) draft.states.set(conversationId, structuredClone(state));
+    return draft;
+  }
+
+  public restoreSession(conversationId: string, state?: AgentState): void {
+    this.resetSession(conversationId);
+    if (state) this.states.set(conversationId, structuredClone(state));
+  }
+
   public resetSession(conversationId: string): void {
+    this.resets.set(conversationId, (this.resets.get(conversationId) ?? 0) + 1);
     this.states.delete(conversationId);
   }
 
   public clearAll(): void {
+    this.generation++;
+    this.resets.clear();
     this.states.clear();
   }
 
@@ -64,6 +81,8 @@ export class AgentOrchestrator {
    * Returns `null` for simple single-turn queries so the standard Phase 4/5.8 engine handles them directly.
    */
   public async tryHandleTurn(opts: AgentTurnOptions): Promise<StructuredAnswer | null> {
+    const generation = this.generation;
+    const reset = this.resets.get(opts.conversationId) ?? 0;
     const t0 = performance.now();
     const prevState = this.states.get(opts.conversationId);
 
@@ -284,6 +303,7 @@ export class AgentOrchestrator {
       signal: opts.signal,
       onBeforeExecute: opts.onBeforeExecuteTool,
     });
+    if (generation !== this.generation || reset !== (this.resets.get(opts.conversationId) ?? 0)) return null;
 
     const totalLatencyMs = Math.max(1, Math.round(performance.now() - t0));
 
